@@ -2,8 +2,16 @@ import express, { type Request, Response, NextFunction } from "express";
 import path from 'path';
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { registerStripeWebhook } from "./stripeWebhook";
+import { runBootMigrations } from "./migrations";
 
 const app = express();
+
+// Stripe webhook MUST receive the raw body for signature verification, so
+// it's mounted BEFORE express.json() otherwise the JSON parser would
+// consume and replace the body with a parsed object.
+registerStripeWebhook(app);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
@@ -26,6 +34,10 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Apply any pending additive schema changes before the app starts serving.
+  // Safe to run on every boot — statements are `ADD COLUMN IF NOT EXISTS`.
+  await runBootMigrations();
+
   const server = await registerRoutes(app);
 
   app.use((err: any, req: Request, res: Response, _next: NextFunction) => {

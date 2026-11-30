@@ -37,6 +37,21 @@ import {
   sendTicketStatusEmail,
   sendAppointmentEmail,
 } from "./email";
+import {
+  stripe,
+  stripeEnabled,
+  syncPlanToStripe,
+  archivePlanInStripe,
+  ensureStripeCustomer,
+  createSetupIntent,
+  getDefaultPaymentMethod,
+  setDefaultPaymentMethod,
+  detachPaymentMethod,
+  createOrGetSubscription,
+  cancelSubscriptionAtPeriodEnd,
+  resumeSubscription,
+  listCustomerInvoices,
+} from "./stripe";
 import { createHash } from "crypto";
 
 
@@ -2813,7 +2828,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         features: features ? (typeof features === "string" ? features : JSON.stringify(features)) : null,
         isActive: isActive !== false,
       });
-      res.status(201).json(plan);
+      try { await syncPlanToStripe(plan); } catch (e) { console.error("[stripe] sync on create failed", e); }
+      const refreshed = await storage.getServicePlan(plan.id);
+      res.status(201).json(refreshed || plan);
     } catch (err) { next(err); }
   });
 
@@ -2821,14 +2838,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const patch: any = { ...req.body };
       if (patch.features && typeof patch.features !== "string") patch.features = JSON.stringify(patch.features);
+      // Never let the client overwrite Stripe-owned linkage fields.
+      delete patch.stripeProductId;
+      delete patch.stripePriceId;
       const updated = await storage.updateServicePlan(parseInt(req.params.id), patch);
       if (!updated) return res.status(404).json({ message: "Plan not found" });
-      res.json(updated);
+      try { await syncPlanToStripe(updated); } catch (e) { console.error("[stripe] sync on update failed", e); }
+      const refreshed = await storage.getServicePlan(updated.id);
+      res.json(refreshed || updated);
     } catch (err) { next(err); }
   });
 
   app.delete("/api/service-plans/:id", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
+      const plan = await storage.getServicePlan(parseInt(req.params.id));
+      if (plan) { try { await archivePlanInStripe(plan); } catch (e) { console.error("[stripe] archive failed", e); } }
       await storage.deleteServicePlan(parseInt(req.params.id));
       res.sendStatus(204);
     } catch (err) { next(err); }
@@ -2870,8 +2894,192 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.delete("/api/clients/:id/plan", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
       const plan = await storage.getClientPlan(parseInt(req.params.id));
-      if (plan) await storage.cancelClientPlan(plan.id);
+      if (plan) {
+        if (plan.stripeSubscriptionId && stripe) {
+          try { await stripe.subscriptions.cancel(plan.stripeSubscriptionId); }
+          catch (e) { console.error("[stripe] cancel sub failed", e); }
+        }
+        await storage.cancelClientPlan(plan.id);
+      }
       res.sendStatus(204);
+    } catch (err) { next(err); }
+  });
+
+  // ── Stripe ──────────────────────────────────────────────────────────────
+  // All Stripe endpoints 503 when STRIPE_SECRET_KEY isn't configured so the
+  // UI can gracefully render a "payments unavailable" state.
+
+  const requireStripeEnabled = (_req: Request, res: Response, next: NextFunction) => {
+    if (!stripeEnabled) return res.status(503).json({ message: "Payments are not configured" });
+    next();
+  };
+
+  // Publishable key + capability flag — safe to serve to any authenticated
+  // user. We don't expose it to anonymous users since Stripe isn't used on
+  // any public page.
+  app.get("/api/stripe/config", isAuthenticated, (_req, res) => {
+    res.json({
+      enabled: stripeEnabled,
+      publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || null,
+    });
+  });
+
+  // Returns the signed-in client's billing snapshot: card on file, invoice
+  // history, subscription state. Admins can also hit /api/stripe/billing?clientId=N.
+  app.get("/api/stripe/billing", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        const idParam = req.query.clientId;
+        if (!idParam) return res.status(400).json({ message: "clientId required" });
+        client = await storage.getClient(parseInt(String(idParam)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      const [paymentMethod, invoices, planRow] = await Promise.all([
+        getDefaultPaymentMethod(client),
+        listCustomerInvoices(client),
+        storage.getClientPlan(client.id),
+      ]);
+      res.json({
+        hasCustomer: !!client.stripeCustomerId,
+        paymentMethod,
+        invoices,
+        subscription: planRow ? {
+          clientPlanId: planRow.id,
+          stripeSubscriptionId: planRow.stripeSubscriptionId,
+          stripeStatus: planRow.stripeStatus,
+          currentPeriodEnd: planRow.currentPeriodEnd,
+          cancelAtPeriodEnd: planRow.cancelAtPeriodEnd,
+          plan: planRow.plan,
+        } : null,
+      });
+    } catch (err) { next(err); }
+  });
+
+  // Create a SetupIntent so the client can enter a card via Stripe Elements.
+  // The client's Stripe Customer is created on-demand if it doesn't exist.
+  app.post("/api/stripe/setup-intent", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        const idParam = req.body?.clientId;
+        if (!idParam) return res.status(400).json({ message: "clientId required" });
+        client = await storage.getClient(parseInt(String(idParam)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      const result = await createSetupIntent(client);
+      res.json(result);
+    } catch (err) { next(err); }
+  });
+
+  // After the SetupIntent succeeds the frontend calls this with the
+  // resulting payment_method ID so we can set it as the customer's default.
+  app.post("/api/stripe/set-default-payment-method", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      const { paymentMethodId } = req.body;
+      if (!paymentMethodId) return res.status(400).json({ message: "paymentMethodId required" });
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        client = await storage.getClient(parseInt(String(req.body.clientId)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      await setDefaultPaymentMethod(client, paymentMethodId);
+      // If the client has an active subscription without a default PM yet
+      // (payment_behavior: default_incomplete), attach this one to it so the
+      // open invoice can be paid immediately.
+      const activePlan = await storage.getClientPlan(client.id);
+      if (activePlan?.stripeSubscriptionId && stripe) {
+        try {
+          await stripe.subscriptions.update(activePlan.stripeSubscriptionId, {
+            default_payment_method: paymentMethodId,
+          });
+        } catch (e) { console.error("[stripe] attach PM to sub failed", e); }
+      }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Remove the card on file (turns off autopay). Any active subscription
+  // stays alive but will fail on next renewal unless a new card is added.
+  app.post("/api/stripe/remove-payment-method", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        client = await storage.getClient(parseInt(String(req.body.clientId)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      await detachPaymentMethod(client);
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Start billing on the active plan. Must have an assigned plan already —
+  // admin does that via POST /api/clients/:id/plan. If a card is on file
+  // the first invoice is paid immediately; otherwise the subscription
+  // comes up in 'incomplete' state until the client adds one.
+  app.post("/api/stripe/subscribe", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        client = await storage.getClient(parseInt(String(req.body.clientId)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      const planRow = await storage.getClientPlan(client.id);
+      if (!planRow) return res.status(400).json({ message: "No plan assigned" });
+      const sub = await createOrGetSubscription({
+        client,
+        plan: planRow.plan,
+        clientPlanId: planRow.id,
+      });
+      res.json({
+        subscriptionId: sub.id,
+        status: sub.status,
+        clientSecret: ((sub as any).latest_invoice?.payment_intent?.client_secret) || null,
+      });
+    } catch (err) { next(err); }
+  });
+
+  // Cancel at period end (client keeps access until the paid-through date).
+  app.post("/api/stripe/cancel", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        client = await storage.getClient(parseInt(String(req.body.clientId)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      const planRow = await storage.getClientPlan(client.id);
+      if (!planRow?.stripeSubscriptionId) return res.status(400).json({ message: "No active subscription" });
+      const sub = await cancelSubscriptionAtPeriodEnd(planRow.stripeSubscriptionId);
+      res.json({ status: sub.status, cancelAtPeriodEnd: sub.cancel_at_period_end });
+    } catch (err) { next(err); }
+  });
+
+  // Undo a pending cancellation.
+  app.post("/api/stripe/resume", isAuthenticated, requireStripeEnabled, async (req, res, next) => {
+    try {
+      let client;
+      if (req.user!.role === "client") {
+        client = await storage.getClientForUser(req.user!.id);
+      } else {
+        client = await storage.getClient(parseInt(String(req.body.clientId)));
+      }
+      if (!client) return res.status(404).json({ message: "Client not found" });
+      const planRow = await storage.getClientPlan(client.id);
+      if (!planRow?.stripeSubscriptionId) return res.status(400).json({ message: "No active subscription" });
+      const sub = await resumeSubscription(planRow.stripeSubscriptionId);
+      res.json({ status: sub.status, cancelAtPeriodEnd: sub.cancel_at_period_end });
     } catch (err) { next(err); }
   });
 

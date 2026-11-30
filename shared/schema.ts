@@ -39,6 +39,7 @@ export const clients = pgTable("clients", {
   notes: text("notes"),
   userId: integer("user_id").references(() => users.id),
   freshbooksId: text("freshbooks_id"),
+  stripeCustomerId: text("stripe_customer_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -511,6 +512,8 @@ export const servicePlans = pgTable("service_plans", {
   // JSON array of feature strings for the marketing-style bullet list.
   features: text("features"),
   isActive: boolean("is_active").default(true),
+  stripeProductId: text("stripe_product_id"),
+  stripePriceId: text("stripe_price_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
@@ -525,10 +528,19 @@ export const clientPlans = pgTable("client_plans", {
   id: serial("id").primaryKey(),
   clientId: integer("client_id").references(() => clients.id).notNull(),
   planId: integer("plan_id").references(() => servicePlans.id).notNull(),
-  // active | paused | cancelled
+  // Local lifecycle: active | paused | cancelled. Mirrors but is NOT the
+  // source of truth for billing — Stripe owns that. We duplicate the latest
+  // Stripe status/period into the columns below so admin + client UIs can
+  // render without a Stripe round-trip on every page load.
   status: text("status").notNull().default("active"),
   startedAt: timestamp("started_at").defaultNow(),
   cancelledAt: timestamp("cancelled_at"),
+  // Stripe mirror fields — null until a subscription has been created.
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  stripeStatus: text("stripe_status"), // active, trialing, past_due, canceled, incomplete, etc.
+  currentPeriodEnd: timestamp("current_period_end"),
+  cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
+  defaultPaymentMethodId: text("default_payment_method_id"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });

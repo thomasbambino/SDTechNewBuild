@@ -1,11 +1,18 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import AppLayout from "@/components/layout/AppLayout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Check, Package } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Check, CreditCard, Download, Package, Plus, AlertCircle } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { getStripe } from "@/lib/stripe";
+import PaymentMethodForm from "@/components/billing/PaymentMethodForm";
 
-interface Plan {
+interface PlanRow {
   id: number;
   clientId: number;
   planId: number;
@@ -21,8 +28,39 @@ interface Plan {
   };
 }
 
+interface StripeConfig { enabled: boolean; publishableKey: string | null }
+
+interface Billing {
+  hasCustomer: boolean;
+  paymentMethod: { last4: string; brand: string; expMonth: number; expYear: number } | null;
+  invoices: Array<{
+    id: string; number: string | null; amountDue: number; amountPaid: number; status: string | null;
+    created: number; periodStart: number | null; periodEnd: number | null;
+    hostedInvoiceUrl: string | null; invoicePdf: string | null;
+  }>;
+  subscription: {
+    clientPlanId: number;
+    stripeSubscriptionId: string | null;
+    stripeStatus: string | null;
+    currentPeriodEnd: string | null;
+    cancelAtPeriodEnd: boolean;
+    plan: PlanRow["plan"];
+  } | null;
+}
+
 export default function ClientPlanPage() {
-  const { data: plan, isLoading } = useQuery<Plan | null>({ queryKey: ["/api/my/plan"] });
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const { data: plan, isLoading } = useQuery<PlanRow | null>({ queryKey: ["/api/my/plan"] });
+  const { data: config } = useQuery<StripeConfig>({ queryKey: ["/api/stripe/config"] });
+  const { data: billing, isLoading: billingLoading } = useQuery<Billing>({
+    queryKey: ["/api/stripe/billing"],
+    enabled: config?.enabled === true && !!plan,
+  });
+
+  const [cardOpen, setCardOpen] = useState(false);
+  const stripePromise = useMemo(() => (config?.enabled ? getStripe() : null), [config?.enabled]);
 
   const features: string[] = (() => {
     if (!plan?.plan.features) return [];
@@ -31,6 +69,45 @@ export default function ClientPlanPage() {
       return Array.isArray(parsed) ? parsed.filter(s => typeof s === "string") : [];
     } catch { return []; }
   })();
+
+  const subscribe = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/stripe/subscribe", {});
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+      toast({ title: "Autopay enabled", description: "Your subscription is active." });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't start autopay", description: err.message, variant: "destructive" }),
+  });
+
+  const cancelSub = useMutation({
+    mutationFn: async () => { await apiRequest("POST", "/api/stripe/cancel", {}); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+      toast({ title: "Autopay will end", description: "You'll have access through the current period." });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't cancel", description: err.message, variant: "destructive" }),
+  });
+
+  const resumeSub = useMutation({
+    mutationFn: async () => { await apiRequest("POST", "/api/stripe/resume", {}); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+      toast({ title: "Autopay resumed" });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't resume", description: err.message, variant: "destructive" }),
+  });
+
+  const removeCard = useMutation({
+    mutationFn: async () => { await apiRequest("POST", "/api/stripe/remove-payment-method", {}); },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+      toast({ title: "Card removed" });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't remove card", description: err.message, variant: "destructive" }),
+  });
 
   return (
     <AppLayout>
@@ -51,43 +128,237 @@ export default function ClientPlanPage() {
             </p>
           </div>
         ) : (
-          <div className="rounded-lg border bg-card overflow-hidden">
-            <div className="px-6 py-5 border-b">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div>
-                  <h2 className="text-2xl font-semibold">{plan.plan.name}</h2>
-                  {plan.plan.description && (
-                    <p className="text-sm text-muted-foreground mt-1">{plan.plan.description}</p>
-                  )}
+          <>
+            <div className="rounded-lg border bg-card overflow-hidden">
+              <div className="px-6 py-5 border-b">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <h2 className="text-2xl font-semibold">{plan.plan.name}</h2>
+                    {plan.plan.description && (
+                      <p className="text-sm text-muted-foreground mt-1">{plan.plan.description}</p>
+                    )}
+                  </div>
+                  <SubscriptionBadge billing={billing} />
                 </div>
-                <Badge variant="success">Active</Badge>
               </div>
-            </div>
-            <div className="px-6 py-5 grid sm:grid-cols-3 gap-5">
-              <Stat label="Monthly" value={formatCurrency(plan.plan.monthlyPrice)} />
-              {plan.plan.includedHours != null && (
-                <Stat label="Included hours" value={`${plan.plan.includedHours}/mo`} />
+              <div className="px-6 py-5 grid sm:grid-cols-3 gap-5">
+                <Stat label="Monthly" value={formatCurrency(plan.plan.monthlyPrice)} />
+                {plan.plan.includedHours != null && (
+                  <Stat label="Included hours" value={`${plan.plan.includedHours}/mo`} />
+                )}
+                <Stat label="Active since" value={format(new Date(plan.startedAt), "MMM yyyy")} />
+              </div>
+              {features.length > 0 && (
+                <div className="px-6 py-5 border-t">
+                  <p className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-muted-foreground mb-3">What's included</p>
+                  <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
+                    {features.map((f, i) => (
+                      <li key={i} className="flex items-start gap-2 text-sm">
+                        <Check className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-              <Stat label="Active since" value={format(new Date(plan.startedAt), "MMM yyyy")} />
             </div>
-            {features.length > 0 && (
-              <div className="px-6 py-5 border-t">
-                <p className="font-display text-sm font-semibold uppercase tracking-[0.1em] text-muted-foreground mb-3">What's included</p>
-                <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2">
-                  {features.map((f, i) => (
-                    <li key={i} className="flex items-start gap-2 text-sm">
-                      <Check className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
+
+            {!config?.enabled ? (
+              <div className="rounded-lg border bg-muted/30 p-5 text-sm text-muted-foreground">
+                Online payments aren't set up yet. We'll invoice you through our usual billing process.
               </div>
+            ) : billingLoading ? (
+              <Skeleton className="h-40 w-full" />
+            ) : (
+              <>
+                <PaymentSection
+                  billing={billing}
+                  onAddCard={() => setCardOpen(true)}
+                  onRemoveCard={() => { if (confirm("Remove this card? Autopay will stop.")) removeCard.mutate(); }}
+                  onSubscribe={() => subscribe.mutate()}
+                  subscribing={subscribe.isPending}
+                  onCancelSub={() => { if (confirm("Turn off autopay at the end of this billing period?")) cancelSub.mutate(); }}
+                  onResumeSub={() => resumeSub.mutate()}
+                />
+                <InvoicesSection invoices={billing?.invoices || []} />
+              </>
             )}
+          </>
+        )}
+      </div>
+
+      <Dialog open={cardOpen} onOpenChange={setCardOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Add a payment method</DialogTitle></DialogHeader>
+          {stripePromise && (
+            <PaymentMethodForm
+              stripePromise={stripePromise}
+              onCancel={() => setCardOpen(false)}
+              onSaved={() => {
+                setCardOpen(false);
+                queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </AppLayout>
+  );
+}
+
+function SubscriptionBadge({ billing }: { billing: Billing | undefined }) {
+  const status = billing?.subscription?.stripeStatus;
+  const willCancel = billing?.subscription?.cancelAtPeriodEnd;
+  if (!billing?.subscription?.stripeSubscriptionId) return <Badge variant="secondary">Not billing</Badge>;
+  if (willCancel) return <Badge variant="outline">Ending soon</Badge>;
+  if (status === "active" || status === "trialing") return <Badge variant="success">Autopay on</Badge>;
+  if (status === "past_due" || status === "unpaid") return <Badge variant="destructive">Payment failed</Badge>;
+  if (status === "incomplete") return <Badge variant="secondary">Add a card</Badge>;
+  if (status === "canceled") return <Badge variant="outline">Canceled</Badge>;
+  return <Badge variant="secondary">{status || "Unknown"}</Badge>;
+}
+
+function PaymentSection({ billing, onAddCard, onRemoveCard, onSubscribe, subscribing, onCancelSub, onResumeSub }: {
+  billing: Billing | undefined;
+  onAddCard: () => void;
+  onRemoveCard: () => void;
+  onSubscribe: () => void;
+  subscribing: boolean;
+  onCancelSub: () => void;
+  onResumeSub: () => void;
+}) {
+  const pm = billing?.paymentMethod;
+  const sub = billing?.subscription;
+  const nextCharge = sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null;
+
+  return (
+    <div className="rounded-lg border bg-card">
+      <div className="px-6 py-4 border-b">
+        <h3 className="font-semibold">Payment & autopay</h3>
+      </div>
+      <div className="px-6 py-5 space-y-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-md bg-muted flex items-center justify-center">
+              <CreditCard className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <div>
+              {pm ? (
+                <>
+                  <p className="font-medium capitalize">{pm.brand} ending in {pm.last4}</p>
+                  <p className="text-xs text-muted-foreground">Expires {String(pm.expMonth).padStart(2, "0")}/{String(pm.expYear).slice(-2)}</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">No card on file</p>
+                  <p className="text-xs text-muted-foreground">Add a card to turn on autopay.</p>
+                </>
+              )}
+            </div>
+          </div>
+          <div className="flex gap-2">
+            {pm && <Button variant="outline" size="sm" onClick={onRemoveCard}>Remove</Button>}
+            <Button size="sm" onClick={onAddCard}>
+              <Plus className="h-4 w-4 mr-1" /> {pm ? "Replace card" : "Add card"}
+            </Button>
+          </div>
+        </div>
+
+        {sub?.stripeStatus === "past_due" && (
+          <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
+            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
+            <p>Your last payment failed. Update your card above and the next retry should go through.</p>
+          </div>
+        )}
+
+        {!sub?.stripeSubscriptionId ? (
+          <div className="flex items-center justify-between gap-4 pt-2 border-t">
+            <div>
+              <p className="font-medium">Autopay is off</p>
+              <p className="text-xs text-muted-foreground">
+                {pm ? "Turn on autopay to be billed monthly automatically." : "Add a card first, then turn on autopay."}
+              </p>
+            </div>
+            <Button onClick={onSubscribe} disabled={subscribing || !pm}>
+              {subscribing ? "Starting…" : "Turn on autopay"}
+            </Button>
+          </div>
+        ) : sub.cancelAtPeriodEnd ? (
+          <div className="flex items-center justify-between gap-4 pt-2 border-t">
+            <div>
+              <p className="font-medium">Autopay ending {nextCharge && format(nextCharge, "MMM d, yyyy")}</p>
+              <p className="text-xs text-muted-foreground">Your plan stays active until then.</p>
+            </div>
+            <Button variant="outline" onClick={onResumeSub}>Keep autopay on</Button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-4 pt-2 border-t">
+            <div>
+              <p className="font-medium">Autopay is on</p>
+              <p className="text-xs text-muted-foreground">
+                {nextCharge ? `Next charge on ${format(nextCharge, "MMM d, yyyy")}.` : "Your card will be billed monthly."}
+              </p>
+            </div>
+            <Button variant="outline" onClick={onCancelSub}>Turn off autopay</Button>
           </div>
         )}
       </div>
-    </AppLayout>
+    </div>
   );
+}
+
+function InvoicesSection({ invoices }: { invoices: Billing["invoices"] }) {
+  if (!invoices.length) {
+    return (
+      <div className="rounded-lg border bg-card">
+        <div className="px-6 py-4 border-b"><h3 className="font-semibold">Invoices</h3></div>
+        <div className="px-6 py-6 text-sm text-muted-foreground">No invoices yet. You'll see them here once billing starts.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border bg-card">
+      <div className="px-6 py-4 border-b"><h3 className="font-semibold">Invoices</h3></div>
+      <div className="divide-y">
+        {invoices.map(inv => {
+          const amount = formatCurrencyCents(inv.amountDue);
+          const dateLabel = inv.created ? format(new Date(inv.created * 1000), "MMM d, yyyy") : "";
+          return (
+            <div key={inv.id} className="px-6 py-3 flex items-center gap-4 flex-wrap">
+              <div className="flex-1 min-w-0">
+                <p className="font-medium">{inv.number || "Invoice"}</p>
+                <p className="text-xs text-muted-foreground">{dateLabel}</p>
+              </div>
+              <div className="text-sm text-right">
+                <p>{amount}</p>
+                <StatusLabel status={inv.status} />
+              </div>
+              <div className="flex gap-1">
+                {inv.hostedInvoiceUrl && (
+                  <a href={inv.hostedInvoiceUrl} target="_blank" rel="noopener noreferrer">
+                    <Button variant="ghost" size="sm">View</Button>
+                  </a>
+                )}
+                {inv.invoicePdf && (
+                  <a href={inv.invoicePdf} target="_blank" rel="noopener noreferrer">
+                    <Button variant="ghost" size="icon" aria-label="Download PDF">
+                      <Download className="h-4 w-4" />
+                    </Button>
+                  </a>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StatusLabel({ status }: { status: string | null }) {
+  if (!status) return null;
+  const tone = status === "paid" ? "text-emerald-600" : status === "open" ? "text-amber-600" : status === "uncollectible" || status === "void" ? "text-destructive" : "text-muted-foreground";
+  return <p className={`text-[11px] uppercase tracking-wide ${tone}`}>{status}</p>;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -101,4 +372,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 function formatCurrency(n: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+}
+function formatCurrencyCents(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }

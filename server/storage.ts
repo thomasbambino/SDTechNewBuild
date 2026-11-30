@@ -1507,8 +1507,10 @@ export class DatabaseStorage implements IStorage {
   async getClientPlan(clientId: number): Promise<(ClientPlan & { plan: ServicePlan }) | undefined> {
     const rows = await this.client`
       SELECT cp.id, cp.client_id, cp.plan_id, cp.status, cp.started_at, cp.cancelled_at, cp.created_at, cp.updated_at,
+             cp.stripe_subscription_id, cp.stripe_status, cp.current_period_end, cp.cancel_at_period_end, cp.default_payment_method_id,
              sp.name AS plan_name, sp.description AS plan_description, sp.monthly_price, sp.included_hours,
-             sp.features, sp.is_active, sp.created_at AS plan_created_at, sp.updated_at AS plan_updated_at
+             sp.features, sp.is_active, sp.stripe_product_id, sp.stripe_price_id,
+             sp.created_at AS plan_created_at, sp.updated_at AS plan_updated_at
         FROM client_plans cp
         JOIN service_plans sp ON sp.id = cp.plan_id
        WHERE cp.client_id = ${clientId} AND cp.status = 'active'
@@ -1523,6 +1525,11 @@ export class DatabaseStorage implements IStorage {
       status: r.status,
       startedAt: r.started_at,
       cancelledAt: r.cancelled_at,
+      stripeSubscriptionId: r.stripe_subscription_id,
+      stripeStatus: r.stripe_status,
+      currentPeriodEnd: r.current_period_end,
+      cancelAtPeriodEnd: r.cancel_at_period_end,
+      defaultPaymentMethodId: r.default_payment_method_id,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       plan: {
@@ -1533,6 +1540,8 @@ export class DatabaseStorage implements IStorage {
         includedHours: r.included_hours,
         features: r.features,
         isActive: r.is_active,
+        stripeProductId: r.stripe_product_id,
+        stripePriceId: r.stripe_price_id,
         createdAt: r.plan_created_at,
         updatedAt: r.plan_updated_at,
       },
@@ -1549,6 +1558,37 @@ export class DatabaseStorage implements IStorage {
       .set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
       .where(eq(clientPlans.id, id)).returning();
     return row;
+  }
+  async getClientPlanById(id: number): Promise<ClientPlan | undefined> {
+    const [row] = await this.db.select().from(clientPlans).where(eq(clientPlans.id, id));
+    return row;
+  }
+  async getActiveSubscriptionsForPlan(planId: number): Promise<ClientPlan[]> {
+    return await this.db.select().from(clientPlans).where(
+      and(eq(clientPlans.planId, planId), eq(clientPlans.status, "active"))
+    );
+  }
+  async updateClientPlanStripe(id: number, patch: {
+    stripeSubscriptionId?: string | null;
+    stripeStatus?: string | null;
+    currentPeriodEnd?: Date | null;
+    cancelAtPeriodEnd?: boolean;
+    defaultPaymentMethodId?: string | null;
+  }): Promise<ClientPlan | undefined> {
+    const [row] = await this.db.update(clientPlans)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(clientPlans.id, id)).returning();
+    return row;
+  }
+  async setClientPlanStatus(id: number, status: "active" | "paused" | "cancelled"): Promise<void> {
+    await this.db.update(clientPlans)
+      .set({ status, cancelledAt: status === "cancelled" ? new Date() : null, updatedAt: new Date() })
+      .where(eq(clientPlans.id, id));
+  }
+  async setDefaultPaymentMethodForClient(clientId: number, paymentMethodId: string): Promise<void> {
+    await this.db.update(clientPlans)
+      .set({ defaultPaymentMethodId: paymentMethodId, updatedAt: new Date() })
+      .where(and(eq(clientPlans.clientId, clientId), eq(clientPlans.status, "active")));
   }
 
   // ─── Attachments ────────────────────────────────────────────────────────
