@@ -12,20 +12,23 @@ import { useToast } from "@/hooks/use-toast";
 import { getStripe } from "@/lib/stripe";
 import PaymentMethodForm from "@/components/billing/PaymentMethodForm";
 
+interface AvailablePlan {
+  id: number;
+  name: string;
+  description: string | null;
+  monthlyPrice: number;
+  includedHours: number | null;
+  features: string | null;
+  isActive: boolean;
+}
+
 interface PlanRow {
   id: number;
   clientId: number;
   planId: number;
   status: string;
   startedAt: string;
-  plan: {
-    id: number;
-    name: string;
-    description: string | null;
-    monthlyPrice: number;
-    includedHours: number | null;
-    features: string | null;
-  };
+  plan: AvailablePlan;
 }
 
 interface StripeConfig { enabled: boolean; publishableKey: string | null }
@@ -44,7 +47,7 @@ interface Billing {
     stripeStatus: string | null;
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
-    plan: PlanRow["plan"];
+    plan: AvailablePlan;
   } | null;
 }
 
@@ -53,6 +56,7 @@ export default function ClientPlanPage() {
   const { toast } = useToast();
 
   const { data: plan, isLoading } = useQuery<PlanRow | null>({ queryKey: ["/api/my/plan"] });
+  const { data: available = [] } = useQuery<AvailablePlan[]>({ queryKey: ["/api/service-plans"] });
   const { data: config } = useQuery<StripeConfig>({ queryKey: ["/api/stripe/config"] });
   const { data: billing, isLoading: billingLoading } = useQuery<Billing>({
     queryKey: ["/api/stripe/billing"],
@@ -60,6 +64,7 @@ export default function ClientPlanPage() {
   });
 
   const [cardOpen, setCardOpen] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
   const stripePromise = useMemo(() => (config?.enabled ? getStripe() : null), [config?.enabled]);
 
   const features: string[] = (() => {
@@ -69,6 +74,20 @@ export default function ClientPlanPage() {
       return Array.isArray(parsed) ? parsed.filter(s => typeof s === "string") : [];
     } catch { return []; }
   })();
+
+  const choosePlan = useMutation({
+    mutationFn: async (planId: number) => {
+      const res = await apiRequest("POST", "/api/my/plan", { planId });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/my/plan"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stripe/billing"] });
+      setSwitchOpen(false);
+      toast({ title: "Plan selected", description: "Add a card to turn on autopay." });
+    },
+    onError: (err: Error) => toast({ title: "Couldn't select plan", description: err.message, variant: "destructive" }),
+  });
 
   const subscribe = useMutation({
     mutationFn: async () => {
@@ -109,9 +128,11 @@ export default function ClientPlanPage() {
     onError: (err: Error) => toast({ title: "Couldn't remove card", description: err.message, variant: "destructive" }),
   });
 
+  const activePlans = available.filter(p => p.isActive);
+
   return (
     <AppLayout>
-      <div className="mx-auto max-w-[800px] px-4 py-7 sm:px-6 lg:px-8 space-y-6">
+      <div className="mx-auto max-w-[900px] px-4 py-7 sm:px-6 lg:px-8 space-y-6">
         <div>
           <p className="font-display text-[13px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">Account</p>
           <h1 className="text-3xl sm:text-4xl">Your service plan</h1>
@@ -120,13 +141,14 @@ export default function ClientPlanPage() {
         {isLoading ? (
           <Skeleton className="h-64 w-full" />
         ) : !plan ? (
-          <div className="rounded-lg border border-dashed p-10 text-center">
-            <Package className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
-            <p className="font-display text-xl font-semibold">No active plan</p>
-            <p className="text-sm text-muted-foreground mt-1">
-              Not on a managed-services plan yet. Ask us about one if you'd like predictable monthly support instead of per-visit billing.
-            </p>
-          </div>
+          // No plan selected yet — show the catalog as the primary CTA.
+          <PlanCatalog
+            plans={activePlans}
+            currentPlanId={null}
+            onChoose={(id) => choosePlan.mutate(id)}
+            submitting={choosePlan.isPending}
+            emptyMessage="No plans are available right now. Reach out and we'll set something up."
+          />
         ) : (
           <>
             <div className="rounded-lg border bg-card overflow-hidden">
@@ -138,7 +160,12 @@ export default function ClientPlanPage() {
                       <p className="text-sm text-muted-foreground mt-1">{plan.plan.description}</p>
                     )}
                   </div>
-                  <SubscriptionBadge billing={billing} />
+                  <div className="flex items-center gap-2">
+                    <SubscriptionBadge billing={billing} />
+                    {activePlans.length > 1 && (
+                      <Button variant="outline" size="sm" onClick={() => setSwitchOpen(true)}>Change plan</Button>
+                    )}
+                  </div>
                 </div>
               </div>
               <div className="px-6 py-5 grid sm:grid-cols-3 gap-5">
@@ -202,8 +229,112 @@ export default function ClientPlanPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={switchOpen} onOpenChange={setSwitchOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader><DialogTitle>Choose a different plan</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground -mt-2">
+            Your current plan will end and the new one takes effect right away. Any existing autopay will be cancelled — you'll re-enable it on the new plan.
+          </p>
+          <PlanCatalog
+            plans={activePlans}
+            currentPlanId={plan?.planId ?? null}
+            onChoose={(id) => choosePlan.mutate(id)}
+            submitting={choosePlan.isPending}
+            compact
+          />
+        </DialogContent>
+      </Dialog>
     </AppLayout>
   );
+}
+
+function PlanCatalog({
+  plans,
+  currentPlanId,
+  onChoose,
+  submitting,
+  emptyMessage,
+  compact,
+}: {
+  plans: AvailablePlan[];
+  currentPlanId: number | null;
+  onChoose: (id: number) => void;
+  submitting: boolean;
+  emptyMessage?: string;
+  compact?: boolean;
+}) {
+  if (plans.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed p-10 text-center">
+        <Package className="h-10 w-10 mx-auto text-muted-foreground mb-3" />
+        <p className="font-display text-xl font-semibold">Nothing to choose yet</p>
+        <p className="text-sm text-muted-foreground mt-1">{emptyMessage || "No plans are available right now."}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={compact ? "space-y-3" : "space-y-4"}>
+      {!compact && (
+        <p className="text-sm text-muted-foreground">
+          Pick the plan that fits how much support you expect each month. You can switch any time.
+        </p>
+      )}
+      <div className={`grid gap-4 ${plans.length >= 3 ? "lg:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {plans.map(p => {
+          const features = parseFeatures(p.features);
+          const isCurrent = currentPlanId === p.id;
+          return (
+            <div key={p.id} className={`rounded-lg border bg-card p-5 flex flex-col ${isCurrent ? "border-primary" : ""}`}>
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-lg font-semibold">{p.name}</h3>
+                {isCurrent && <Badge variant="success">Current</Badge>}
+              </div>
+              <div className="mt-3">
+                <span className="text-3xl font-semibold">{formatCurrency(p.monthlyPrice)}</span>
+                <span className="text-sm text-muted-foreground ml-1">/mo</span>
+              </div>
+              {p.includedHours != null && (
+                <p className="text-xs text-muted-foreground mt-1">{p.includedHours} hours of support included</p>
+              )}
+              {p.description && (
+                <p className="text-sm text-muted-foreground mt-3">{p.description}</p>
+              )}
+              {features.length > 0 && (
+                <ul className="mt-4 space-y-1.5 flex-1">
+                  {features.map((f, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm">
+                      <Check className="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="mt-5">
+                <Button
+                  className="w-full"
+                  variant={isCurrent ? "outline" : "default"}
+                  disabled={isCurrent || submitting}
+                  onClick={() => onChoose(p.id)}
+                >
+                  {isCurrent ? "Your current plan" : submitting ? "Selecting…" : "Choose this plan"}
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function parseFeatures(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(s => typeof s === "string") : [];
+  } catch { return []; }
 }
 
 function SubscriptionBadge({ billing }: { billing: Billing | undefined }) {

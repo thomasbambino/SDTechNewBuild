@@ -2886,7 +2886,39 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { planId } = req.body;
       if (!planId) return res.status(400).json({ message: "planId required" });
-      const assigned = await storage.assignClientPlan(parseInt(req.params.id), parseInt(planId));
+      const clientId = parseInt(req.params.id);
+      // If there was already an active plan with a live Stripe subscription,
+      // cancel it in Stripe so we don't leave an orphaned billing cycle.
+      const existing = await storage.getClientPlan(clientId);
+      if (existing?.stripeSubscriptionId && stripe) {
+        try { await stripe.subscriptions.cancel(existing.stripeSubscriptionId); }
+        catch (e) { console.error("[stripe] cancel previous sub failed", e); }
+      }
+      const assigned = await storage.assignClientPlan(clientId, parseInt(planId));
+      res.status(201).json(assigned);
+    } catch (err) { next(err); }
+  });
+
+  // Client self-service: let a client pick/switch their own plan.
+  // Mirrors POST /api/clients/:id/plan but scoped to the signed-in user's
+  // client, with no admin requirement. Chosen plan must be active.
+  app.post("/api/my/plan", isAuthenticated, async (req, res, next) => {
+    try {
+      if (req.user!.role !== "client") return res.status(403).json({ message: "Clients only" });
+      const { planId } = req.body;
+      if (!planId) return res.status(400).json({ message: "planId required" });
+      const client = await storage.getClientForUser(req.user!.id);
+      if (!client) return res.status(404).json({ message: "No client record" });
+      const plan = await storage.getServicePlan(parseInt(planId));
+      if (!plan || !plan.isActive) return res.status(400).json({ message: "Plan unavailable" });
+      // Same cleanup as the admin path: kill any existing Stripe sub before
+      // the local row is replaced.
+      const existing = await storage.getClientPlan(client.id);
+      if (existing?.stripeSubscriptionId && stripe) {
+        try { await stripe.subscriptions.cancel(existing.stripeSubscriptionId); }
+        catch (e) { console.error("[stripe] cancel previous sub failed", e); }
+      }
+      const assigned = await storage.assignClientPlan(client.id, plan.id);
       res.status(201).json(assigned);
     } catch (err) { next(err); }
   });
