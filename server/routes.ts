@@ -52,6 +52,7 @@ import {
   resumeSubscription,
   listCustomerInvoices,
 } from "./stripe";
+import { invalidatePublicSettingsCache } from "./publicSettings";
 import { createHash } from "crypto";
 
 
@@ -1062,7 +1063,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.put("/api/settings", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
       const updatedSettings = await storage.updateSettings(req.body);
-      
+      invalidatePublicSettingsCache();
+
       if (updatedSettings) {
         await storage.createActivity({
           userId: req.user?.id,
@@ -1072,7 +1074,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           entityId: updatedSettings.id
         });
       }
-      
+
       res.json(updatedSettings);
     } catch (error) {
       next(error);
@@ -1092,7 +1094,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedSettings = await storage.updateSettings({
         logoPath: relativePath
       });
-      
+      invalidatePublicSettingsCache();
+
       if (updatedSettings) {
         await storage.createActivity({
           userId: req.user?.id,
@@ -1128,7 +1131,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedSettings = await storage.updateSettings({
         favicon: relativePath
       });
-      
+      invalidatePublicSettingsCache();
+
       if (updatedSettings) {
         await storage.createActivity({
           userId: req.user?.id,

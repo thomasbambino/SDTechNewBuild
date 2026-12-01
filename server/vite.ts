@@ -5,6 +5,8 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 import { type Server } from "http";
+import { getPublicSettings } from "./publicSettings";
+import { injectPublicSettings } from "./htmlInject";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -59,7 +61,11 @@ export async function setupVite(app: Express, server: Server) {
         `src="/src/main.tsx"`,
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
-      const page = await vite.transformIndexHtml(url, template);
+      let page = await vite.transformIndexHtml(url, template);
+      // Bake the current public settings into the shell so the browser
+      // never sees the hardcoded defaults flash before React mounts.
+      const settings = await getPublicSettings();
+      page = injectPublicSettings(page, settings);
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
@@ -77,10 +83,26 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  // Serve assets normally, but EXCLUDE index.html from the static middleware
+  // so every HTML request goes through our injector below (otherwise static
+  // would ship the on-disk file with the hardcoded defaults).
+  app.use(express.static(distPath, { index: false }));
 
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
+  const indexPath = path.resolve(distPath, "index.html");
+  // Cache the template in memory — it's immutable across the lifetime of a
+  // deploy. Settings get re-read on each request (with their own 5s cache).
+  let indexTemplate: string | null = null;
+
+  app.use("*", async (_req, res, next) => {
+    try {
+      if (indexTemplate == null) {
+        indexTemplate = await fs.promises.readFile(indexPath, "utf-8");
+      }
+      const settings = await getPublicSettings();
+      const html = injectPublicSettings(indexTemplate, settings);
+      res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
+    } catch (err) {
+      next(err);
+    }
   });
 }

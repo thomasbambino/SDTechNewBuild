@@ -10,30 +10,47 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet" />
     <!--
-      Synchronous bootstrap: read cached settings + theme from the last
-      successful page load and apply them before React mounts. Avoids the
-      light→dark flash and the "SD Tech Pros / default favicon" flash that
-      show up for the first few hundred ms while /api/settings/public is
-      being fetched.
+      Synchronous bootstrap: applies the site's configured branding BEFORE
+      React mounts so there's no flash of defaults. Priority order:
+        1. window.__publicSettings — injected server-side on every request,
+           so it's always present and always fresh.
+        2. localStorage cache — fallback for anything the server inject
+           misses (shouldn't happen in practice).
+        3. User's manual theme override (themeMode) wins over the server's
+           default theme if present.
     -->
     <script>
       (function () {
         try {
-          // User-toggled theme lives under 'themeMode' (AppLayout writes it).
-          // Fall back to the server's choice stored inside the cached settings
-          // blob so a brand-new browser that's never been to the app still
-          // paints in the right theme if the admin configured dark.
-          var cached = JSON.parse(localStorage.getItem("publicSettings") || "null");
-          var theme = localStorage.getItem("themeMode") || (cached && cached.theme);
+          var server = window.__publicSettings || null;
+          var cached = null;
+          try { cached = JSON.parse(localStorage.getItem("publicSettings") || "null"); } catch (e) {}
+          var s = server || cached || {};
+
+          // Theme (dark class on <html>). User toggle wins; otherwise server choice.
+          var themeMode = localStorage.getItem("themeMode");
+          var theme = themeMode || s.theme;
           if (theme === "dark") document.documentElement.classList.add("dark");
-          if (cached) {
-            if (cached.siteTitle) document.title = cached.siteTitle;
-            if (cached.favicon) {
-              var link = document.querySelector('link[rel="icon"]');
-              if (link) link.setAttribute("href", cached.favicon);
-            }
+
+          // Title + favicon.
+          if (s.siteTitle) document.title = s.siteTitle;
+          if (s.favicon) {
+            var link = document.querySelector('link[rel="icon"]');
+            if (link) link.setAttribute("href", s.favicon);
           }
-        } catch (e) { /* localStorage disabled / parse error — fall through */ }
+
+          // Primary color as a CSS variable — any component using
+          // `hsl(var(--primary))` picks this up before first paint.
+          if (s.primaryColor) {
+            document.documentElement.style.setProperty("--primary-raw", s.primaryColor);
+          }
+
+          // Mirror into localStorage so the next load has an offline fallback
+          // if the server inject ever fails.
+          if (server) {
+            try { localStorage.setItem("publicSettings", JSON.stringify(server)); } catch (e) {}
+          }
+        } catch (e) { /* localStorage disabled / parse error — fall through to defaults */ }
       })();
     </script>
   </head>

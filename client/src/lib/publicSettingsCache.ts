@@ -42,17 +42,26 @@ function writeCachedPublicSettings(value: CachedPublicSettings | undefined): voi
 }
 
 /**
- * At startup: seed the query cache from localStorage so every useQuery
- * for /api/settings/public (public home, Header, theme-provider, etc.)
- * starts with the cached value instead of a loading state. Then subscribe
- * to mirror every subsequent server response back into localStorage.
+ * At startup: seed the query cache so every useQuery for
+ * /api/settings/public starts with data, not a loading state. Priority:
+ *   1. window.__publicSettings — injected server-side on every request;
+ *      always present and always fresh. Eliminates the flash completely.
+ *   2. localStorage cache — fallback for any corner case the inject misses.
+ *
+ * Then subscribes to mirror every subsequent server response back into
+ * localStorage so the fallback stays warm.
  *
  * Called once from App.tsx *before* the React tree renders.
  */
 export function syncPublicSettingsCache(queryClient: QueryClient): void {
-  const cached = readCachedPublicSettings();
-  if (cached) {
-    queryClient.setQueryData([PUBLIC_SETTINGS_QUERY_KEY], cached);
+  const fromServer = typeof window !== "undefined"
+    ? (window as any).__publicSettings as CachedPublicSettings | undefined
+    : undefined;
+  const seed = fromServer || readCachedPublicSettings();
+  if (seed) {
+    queryClient.setQueryData([PUBLIC_SETTINGS_QUERY_KEY], seed);
+    // Keep the localStorage mirror up-to-date with what the server sent.
+    if (fromServer) writeCachedPublicSettings(fromServer);
   }
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
