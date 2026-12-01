@@ -119,7 +119,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <SettingsProvider>
-          <DynamicFavicon defaultFavicon="/favicon.svg" />
+          <DynamicFavicon defaultFavicon="/favicon.png" />
           <Router />
           <Toaster />
         </SettingsProvider>

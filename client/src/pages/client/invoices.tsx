@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { Invoice } from "@/components/dashboard/InvoicesTable";
 import InvoicesTable from "@/components/dashboard/InvoicesTable";
@@ -231,11 +232,26 @@ export default function ClientInvoicesPage() {
           {/* Invoices Table */}
           <div className="bg-white shadow rounded-lg overflow-hidden">
             {isLoading ? (
-              <div className="text-center py-10">
-                <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-solid border-primary border-r-transparent align-[-0.125em] motion-reduce:animate-[spin_1.5s_linear_infinite]" role="status">
-                  <span className="!absolute !-m-px !h-px !w-px !overflow-hidden !whitespace-nowrap !border-0 !p-0 ![clip:rect(0,0,0,0)]">Loading...</span>
+              <div className="divide-y">
+                <div className="px-6 py-3 flex items-center gap-4">
+                  <Skeleton className="h-4 w-32 flex-1" />
+                  <Skeleton className="h-4 w-24 hidden sm:block" />
+                  <Skeleton className="h-4 w-20 hidden sm:block" />
+                  <Skeleton className="h-4 w-16" />
+                  <Skeleton className="h-8 w-8 rounded-md" />
                 </div>
-                <p className="mt-2 text-sm text-gray-500">Loading invoices...</p>
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="px-6 py-4 flex items-center gap-4">
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-40" />
+                      <Skeleton className="h-3 w-28" />
+                    </div>
+                    <Skeleton className="h-5 w-24 hidden sm:block" />
+                    <Skeleton className="h-5 w-20 hidden sm:block" />
+                    <Skeleton className="h-6 w-16 rounded-full" />
+                    <Skeleton className="h-8 w-8 rounded-md" />
+                  </div>
+                ))}
               </div>
             ) : filteredInvoices.length === 0 ? (
               <div className="text-center py-10">
