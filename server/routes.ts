@@ -52,7 +52,7 @@ import {
   resumeSubscription,
   listCustomerInvoices,
 } from "./stripe";
-import { invalidatePublicSettingsCache } from "./publicSettings";
+import { invalidateInitialDataCache } from "./initialData";
 import { createHash } from "crypto";
 
 
@@ -359,6 +359,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         entries.push({ key, value });
       }
       await storage.upsertSiteStrings(entries);
+      invalidateInitialDataCache();
       await storage.createActivity({
         userId: req.user?.id,
         action: "Site Text Updated",
@@ -983,7 +984,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/contents", isAuthenticated, hasAdminAccess, validateRequest(insertContentSchema), async (req, res, next) => {
     try {
       const content = await storage.createContent(req.body);
-      
+      invalidateInitialDataCache();
+
       await storage.createActivity({
         userId: req.user?.id,
         action: "Content Created",
@@ -991,22 +993,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
         entityType: "content",
         entityId: content.id
       });
-      
+
       res.status(201).json(content);
     } catch (error) {
       next(error);
     }
   });
-  
+
   app.put("/api/contents/:id", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
       const contentId = parseInt(req.params.id);
       const updatedContent = await storage.updateContent(contentId, req.body);
-      
+
       if (!updatedContent) {
         return res.status(404).json({ message: "Content not found" });
       }
-      
+      invalidateInitialDataCache();
+
       await storage.createActivity({
         userId: req.user?.id,
         action: "Content Updated",
@@ -1014,7 +1017,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         entityType: "content",
         entityId: updatedContent.id
       });
-      
+
       res.json(updatedContent);
     } catch (error) {
       next(error);
@@ -1031,8 +1034,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const deleted = await storage.deleteContent(contentId);
-      
+
       if (deleted) {
+        invalidateInitialDataCache();
         await storage.createActivity({
           userId: req.user?.id,
           action: "Content Deleted",
@@ -1063,7 +1067,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.put("/api/settings", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
       const updatedSettings = await storage.updateSettings(req.body);
-      invalidatePublicSettingsCache();
+      invalidateInitialDataCache();
 
       if (updatedSettings) {
         await storage.createActivity({
@@ -1094,7 +1098,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedSettings = await storage.updateSettings({
         logoPath: relativePath
       });
-      invalidatePublicSettingsCache();
+      invalidateInitialDataCache();
 
       if (updatedSettings) {
         await storage.createActivity({
@@ -1131,7 +1135,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedSettings = await storage.updateSettings({
         favicon: relativePath
       });
-      invalidatePublicSettingsCache();
+      invalidateInitialDataCache();
 
       if (updatedSettings) {
         await storage.createActivity({
@@ -1818,6 +1822,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!title || !slug) return res.status(400).json({ message: "title and slug are required" });
       const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
       const page = await storage.createCustomPage({ title, slug: cleanSlug, content: content || "", isPublished: isPublished !== false });
+      invalidateInitialDataCache();
       res.status(201).json(page);
     } catch (err) { next(err); }
   });
@@ -1829,6 +1834,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const cleanSlug = slug ? slug.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") : undefined;
       const updated = await storage.updateCustomPage(parseInt(req.params.id), { title, slug: cleanSlug, content, isPublished });
       if (!updated) return res.status(404).json({ message: "Page not found" });
+      invalidateInitialDataCache();
       res.json(updated);
     } catch (err) { next(err); }
   });
@@ -1837,6 +1843,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.delete("/api/pages/:id", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
       await storage.deleteCustomPage(parseInt(req.params.id));
+      invalidateInitialDataCache();
       res.sendStatus(204);
     } catch (err) { next(err); }
   });
@@ -3181,6 +3188,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         publicSummary: publicSummary ?? null,
       });
       if (!updated) return res.status(404).json({ message: "Milestone not found" });
+      invalidateInitialDataCache();
       res.json(updated);
     } catch (err) { next(err); }
   });

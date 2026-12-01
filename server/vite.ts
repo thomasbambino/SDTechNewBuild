@@ -5,8 +5,8 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 import { type Server } from "http";
-import { getPublicSettings } from "./publicSettings";
-import { injectPublicSettings } from "./htmlInject";
+import { getInitialData } from "./initialData";
+import { injectInitialData } from "./htmlInject";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -62,10 +62,10 @@ export async function setupVite(app: Express, server: Server) {
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
       let page = await vite.transformIndexHtml(url, template);
-      // Bake the current public settings into the shell so the browser
-      // never sees the hardcoded defaults flash before React mounts.
-      const settings = await getPublicSettings();
-      page = injectPublicSettings(page, settings);
+      // Bake every piece of admin-configurable config/content into the
+      // shell so the browser never sees defaults flash before data loads.
+      const initial = await getInitialData(url);
+      page = injectInitialData(page, initial);
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
@@ -93,13 +93,13 @@ export function serveStatic(app: Express) {
   // deploy. Settings get re-read on each request (with their own 5s cache).
   let indexTemplate: string | null = null;
 
-  app.use("*", async (_req, res, next) => {
+  app.use("*", async (req, res, next) => {
     try {
       if (indexTemplate == null) {
         indexTemplate = await fs.promises.readFile(indexPath, "utf-8");
       }
-      const settings = await getPublicSettings();
-      const html = injectPublicSettings(indexTemplate, settings);
+      const initial = await getInitialData(req.originalUrl);
+      const html = injectInitialData(indexTemplate, initial);
       res.status(200).set({ "Content-Type": "text/html; charset=utf-8" }).end(html);
     } catch (err) {
       next(err);
