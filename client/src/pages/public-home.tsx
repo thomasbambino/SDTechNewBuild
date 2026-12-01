@@ -15,6 +15,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useSiteStrings } from "@/lib/siteStrings";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 import PublicHomeSkeleton from "./public-home-skeleton";
+// ^ returns just the <main> content now; header + footer stay real.
 import {
   Menu,
   ChevronRight,
@@ -332,8 +333,6 @@ export default function PublicHome() {
   const portalHref = user ? (user.role === "admin" ? "/admin" : "/client") : "/auth";
   const portalLabel = user ? txt("nav_portal_authenticated") : txt("nav_portal_guest");
 
-  if (showFullSkeleton) return <PublicHomeSkeleton />;
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
@@ -393,6 +392,7 @@ export default function PublicHome() {
         </div>
       </header>
 
+      {showFullSkeleton ? <PublicHomeSkeleton /> : (
       <main id="top" className="scroll-mt-16">
         {/* Hero */}
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 md:py-20 lg:grid-cols-[1.05fr_1fr] lg:gap-14">
@@ -581,6 +581,7 @@ export default function PublicHome() {
           </div>
         </section>
       </main>
+      )}
 
       {/* Footer */}
       <footer className="border-t border-border bg-background">
