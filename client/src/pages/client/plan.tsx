@@ -11,6 +11,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getStripe } from "@/lib/stripe";
 import PaymentMethodForm from "@/components/billing/PaymentMethodForm";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 
 interface AvailablePlan {
   id: number;
@@ -55,13 +56,16 @@ export default function ClientPlanPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const { data: plan, isLoading } = useQuery<PlanRow | null>({ queryKey: ["/api/my/plan"] });
+  const { data: plan, isLoading: isLoadingRaw } = useQuery<PlanRow | null>({ queryKey: ["/api/my/plan"] });
   const { data: available = [] } = useQuery<AvailablePlan[]>({ queryKey: ["/api/service-plans"] });
   const { data: config } = useQuery<StripeConfig>({ queryKey: ["/api/stripe/config"] });
-  const { data: billing, isLoading: billingLoading } = useQuery<Billing>({
+  const { data: billing, isLoading: billingLoadingRaw } = useQuery<Billing>({
     queryKey: ["/api/stripe/billing"],
     enabled: config?.enabled === true && !!plan,
   });
+  // Skip the skeleton when data is already in cache or arrives in <300ms.
+  const isLoading = useDelayedLoading(isLoadingRaw);
+  const billingLoading = useDelayedLoading(billingLoadingRaw);
 
   const [cardOpen, setCardOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);

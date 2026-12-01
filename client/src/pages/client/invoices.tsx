@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import { Invoice } from "@/components/dashboard/InvoicesTable";
 import InvoicesTable from "@/components/dashboard/InvoicesTable";
 import { format } from "date-fns";
@@ -47,9 +48,11 @@ export default function ClientInvoicesPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
 
   // Fetch client invoices
-  const { data: invoices = [], isLoading, refetch } = useQuery<Invoice[]>({
+  const { data: invoices = [], isLoading: isLoadingRaw, refetch } = useQuery<Invoice[]>({
     queryKey: ['/api/invoices'],
   });
+  // 300ms grace period so fast responses skip the skeleton entirely.
+  const isLoading = useDelayedLoading(isLoadingRaw);
 
   // Format date
   const formatDate = (dateString: string | null) => {
@@ -150,11 +153,11 @@ export default function ClientInvoicesPage() {
             </h1>
           </div>
           <div className="mt-4 flex md:mt-0 md:ml-4 space-x-2">
-            <Button 
-              variant="outline" 
-              onClick={() => refetch()} 
+            <Button
+              variant="outline"
+              onClick={() => refetch()}
               className="flex items-center"
-              disabled={isLoading}
+              disabled={isLoadingRaw}
             >
               <RefreshCw className="mr-2 h-4 w-4" />
               Refresh

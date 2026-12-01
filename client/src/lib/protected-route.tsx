@@ -1,6 +1,7 @@
 import { useAuth } from "@/hooks/use-auth";
 import { Redirect, Route } from "wouter";
 import LoadingShell from "@/components/layout/LoadingShell";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 
 export function ProtectedRoute({
   path,
@@ -12,14 +13,14 @@ export function ProtectedRoute({
   component: () => React.JSX.Element;
 }) {
   const { user, isLoading } = useAuth();
+  // Only show the shell if auth takes >300ms — fast resolves skip it
+  // entirely so the skeleton never flashes on the screen.
+  const showShell = useDelayedLoading(isLoading);
 
   if (isLoading) {
-    // Render a full layout skeleton instead of a blank spinner so the user
-    // perceives the right page is on its way — no jarring blank-to-full
-    // transition on every authed navigation.
     return (
       <Route path={path}>
-        <LoadingShell />
+        {showShell ? <LoadingShell /> : null}
       </Route>
     );
   }

@@ -15,6 +15,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
 import {
   Card,
   CardContent,
@@ -62,9 +63,12 @@ export default function ClientProjectsPage() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
   // Fetch client projects
-  const { data: projects = [], isLoading: isProjectsLoading, refetch } = useQuery<Project[]>({
+  const { data: projects = [], isLoading: isProjectsLoadingRaw, refetch } = useQuery<Project[]>({
     queryKey: ['/api/projects'],
   });
+  // Gate the skeleton behind a 300ms grace period so cache hits / sub-300ms
+  // responses render straight to content with no flash.
+  const isProjectsLoading = useDelayedLoading(isProjectsLoadingRaw);
 
   // Fetch project documents when a project is selected
   const { data: documents = [], isLoading: isDocumentsLoading } = useQuery<Document[]>({
@@ -171,10 +175,10 @@ export default function ClientProjectsPage() {
           </div>
           <div className="mt-4 flex md:mt-0 md:ml-4 space-x-2">
             <Button 
-              variant="outline" 
-              onClick={() => refetch()} 
+              variant="outline"
+              onClick={() => refetch()}
               className="flex items-center"
-              disabled={isProjectsLoading}
+              disabled={isProjectsLoadingRaw}
             >
               <RefreshCw className="mr-2 h-4 w-4" />
               Refresh
