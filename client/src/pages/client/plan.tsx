@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getStripe } from "@/lib/stripe";
 import PaymentMethodForm from "@/components/billing/PaymentMethodForm";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
+import { Reveal } from "@/components/layout/Reveal";
 
 interface AvailablePlan {
   id: number;
@@ -146,16 +147,17 @@ export default function ClientPlanPage() {
         {isLoading ? (
           <Skeleton className="h-64 w-full" />
         ) : !plan ? (
-          // No plan selected yet — show the catalog as the primary CTA.
-          <PlanCatalog
-            plans={activePlans}
-            currentPlanId={null}
-            onChoose={(id) => choosePlan.mutate(id)}
-            submitting={choosePlan.isPending}
-            emptyMessage="No plans are available right now. Reach out and we'll set something up."
-          />
+          <Reveal>
+            <PlanCatalog
+              plans={activePlans}
+              currentPlanId={null}
+              onChoose={(id) => choosePlan.mutate(id)}
+              submitting={choosePlan.isPending}
+              emptyMessage="No plans are available right now. Reach out and we'll set something up."
+            />
+          </Reveal>
         ) : (
-          <>
+          <Reveal>
             <div className="rounded-lg border bg-card overflow-hidden">
               <div className="px-6 py-5 border-b">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
@@ -215,7 +217,7 @@ export default function ClientPlanPage() {
                 <InvoicesSection invoices={billing?.invoices || []} />
               </>
             )}
-          </>
+          </Reveal>
         )}
       </div>
 

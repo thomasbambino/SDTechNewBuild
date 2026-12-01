@@ -16,6 +16,7 @@ import { useSiteStrings } from "@/lib/siteStrings";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 import PublicHomeSkeleton from "./public-home-skeleton";
 // ^ returns just the <main> content now; header + footer stay real.
+import { Reveal } from "@/components/layout/Reveal";
 import {
   Menu,
   ChevronRight,
@@ -393,6 +394,7 @@ export default function PublicHome() {
       </header>
 
       {showFullSkeleton ? <PublicHomeSkeleton /> : (
+      <Reveal>
       <main id="top" className="scroll-mt-16">
         {/* Hero */}
         <section className="mx-auto grid max-w-6xl items-center gap-10 px-4 py-14 sm:px-6 md:py-20 lg:grid-cols-[1.05fr_1fr] lg:gap-14">
@@ -581,6 +583,7 @@ export default function PublicHome() {
           </div>
         </section>
       </main>
+      </Reveal>
       )}
 
       {/* Footer */}

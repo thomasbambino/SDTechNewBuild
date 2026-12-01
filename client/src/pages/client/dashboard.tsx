@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Camera, Check, Clock, MessageSquare, ArrowRight, Printer } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
+import { Reveal } from "@/components/layout/Reveal";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -70,7 +71,9 @@ export default function ClientDashboard() {
           <Button onClick={() => refetch()}>Try again</Button>
         </div>
       ) : (
-        <ClientDashboardView data={data} timeline={timeline} notes={clientNotes} tasks={tasks} companyName={companyName} />
+        <Reveal>
+          <ClientDashboardView data={data} timeline={timeline} notes={clientNotes} tasks={tasks} companyName={companyName} />
+        </Reveal>
       )}
     </AppLayout>
   );

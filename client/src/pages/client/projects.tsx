@@ -16,6 +16,7 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
+import { Reveal } from "@/components/layout/Reveal";
 import {
   Card,
   CardContent,
@@ -270,7 +271,7 @@ export default function ClientProjectsPage() {
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Reveal className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredProjects.map(project => (
                 <Card key={project.id} className="overflow-hidden">
                   <CardHeader className="pb-3">
@@ -326,7 +327,7 @@ export default function ClientProjectsPage() {
                   </CardFooter>
                 </Card>
               ))}
-            </div>
+            </Reveal>
           )}
         </div>
 

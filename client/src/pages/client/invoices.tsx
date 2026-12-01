@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { useMinimumLoading } from "@/hooks/use-delayed-loading";
+import { Reveal } from "@/components/layout/Reveal";
 import { Invoice } from "@/components/dashboard/InvoicesTable";
 import InvoicesTable from "@/components/dashboard/InvoicesTable";
 import { format } from "date-fns";
@@ -268,11 +269,13 @@ export default function ClientInvoicesPage() {
                 </p>
               </div>
             ) : (
-              <InvoicesTable 
-                invoices={filteredInvoices}
-                onView={handleViewInvoice}
-                title="Your Invoices"
-              />
+              <Reveal>
+                <InvoicesTable
+                  invoices={filteredInvoices}
+                  onView={handleViewInvoice}
+                  title="Your Invoices"
+                />
+              </Reveal>
             )}
           </div>
         </div>
