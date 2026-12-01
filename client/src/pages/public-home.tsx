@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/sheet";
 import { useAuth } from "@/hooks/use-auth";
 import { useSiteStrings } from "@/lib/siteStrings";
+import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 import {
   Menu,
   ChevronRight,
@@ -266,11 +267,14 @@ export default function PublicHome() {
   const txt = useSiteStrings();
 
   const { data: settings } = useQuery<PublicSettings>({ queryKey: ["/api/settings/public"] });
-  const { data: heroContent = [], isLoading: heroLoading } = useQuery<ContentSection[]>({ queryKey: ["/api/content/hero"] });
+  const { data: heroContent = [], isLoading: heroLoadingRaw } = useQuery<ContentSection[]>({ queryKey: ["/api/content/hero"] });
   const { data: jobContent = [] } = useQuery<ContentSection[]>({ queryKey: ["/api/content/job"] });
   const { data: serviceContent = [] } = useQuery<ContentSection[]>({ queryKey: ["/api/content/service"] });
   const { data: aboutContent = [] } = useQuery<ContentSection[]>({ queryKey: ["/api/content/about"] });
   const { data: testimonialContent = [] } = useQuery<ContentSection[]>({ queryKey: ["/api/content/testimonial"] });
+  // Hold the hero skeleton for at least 500ms so the page always has a
+  // visible "loading" beat on first paint, even with pre-injected data.
+  const heroLoading = useMinimumLoading(heroLoadingRaw);
 
   const companyName = settings?.companyName || "SD Tech Pros";
   const hero = {
