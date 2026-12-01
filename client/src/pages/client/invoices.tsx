@@ -21,7 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
-import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 import { Invoice } from "@/components/dashboard/InvoicesTable";
 import InvoicesTable from "@/components/dashboard/InvoicesTable";
 import { format } from "date-fns";
@@ -51,8 +51,9 @@ export default function ClientInvoicesPage() {
   const { data: invoices = [], isLoading: isLoadingRaw, refetch } = useQuery<Invoice[]>({
     queryKey: ['/api/invoices'],
   });
-  // 300ms grace period so fast responses skip the skeleton entirely.
-  const isLoading = useDelayedLoading(isLoadingRaw);
+  // Show the skeleton for at least ~500ms so cached loads still have a
+  // visible loading beat.
+  const isLoading = useMinimumLoading(isLoadingRaw);
 
   // Format date
   const formatDate = (dateString: string | null) => {

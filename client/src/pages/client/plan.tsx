@@ -11,7 +11,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { getStripe } from "@/lib/stripe";
 import PaymentMethodForm from "@/components/billing/PaymentMethodForm";
-import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 
 interface AvailablePlan {
   id: number;
@@ -63,9 +63,10 @@ export default function ClientPlanPage() {
     queryKey: ["/api/stripe/billing"],
     enabled: config?.enabled === true && !!plan,
   });
-  // Skip the skeleton when data is already in cache or arrives in <300ms.
-  const isLoading = useDelayedLoading(isLoadingRaw);
-  const billingLoading = useDelayedLoading(billingLoadingRaw);
+  // Ensure the skeleton shows for at least ~500ms so the page feels like
+  // it's loading rather than snapping instantly from cache.
+  const isLoading = useMinimumLoading(isLoadingRaw);
+  const billingLoading = useMinimumLoading(billingLoadingRaw);
 
   const [cardOpen, setCardOpen] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);

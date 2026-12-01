@@ -1,17 +1,42 @@
-// useDelayedLoading(loading, delayMs?)
+// Loading-state helpers used to make skeletons feel intentional rather
+// than flickery.
 //
-// Mirrors `loading` but holds a grace period before flipping from false → true.
-// If `loading` returns to false before the delay elapses, the hook never
-// reports true. Use this to gate skeleton rendering so fast responses
-// (cache hits, sub-300ms network) don't produce a jarring skeleton flash.
+// useMinimumLoading(loading, minMs?)
+//   Returns true until BOTH conditions hold:
+//     - at least `minMs` has elapsed since the component mounted
+//     - the real `loading` flag is false
+//   Use this when you WANT the skeleton to be visible for a beat even if
+//   data is already in cache — gives every page navigation a consistent,
+//   smooth "loading → content" feel rather than an instant snap.
 //
-//   const pending = useDelayedLoading(isLoading);
-//   if (pending) return <Skeleton …/>;
-//
-// When you need a minimum visible duration too (e.g. keep skeleton on screen
-// for at least 300ms once shown so it doesn't flicker out), pass minVisibleMs.
+// useDelayedLoading(loading, delayMs?, minVisibleMs?)
+//   Kept for callers that actually want to SKIP the skeleton on fast
+//   responses (e.g. the ProtectedRoute auth gate — showing a skeleton
+//   during an instant session-cookie check would feel wrong). Flips to
+//   true only after `delayMs` with `loading` still true, then holds for
+//   at least `minVisibleMs` once shown.
 
 import { useEffect, useRef, useState } from "react";
+
+const DEFAULT_MIN_MS = 500;
+
+export function useMinimumLoading(loading: boolean, minMs = DEFAULT_MIN_MS): boolean {
+  const mountedAt = useRef<number>(Date.now());
+  const [minElapsed, setMinElapsed] = useState(false);
+
+  useEffect(() => {
+    const elapsed = Date.now() - mountedAt.current;
+    const remaining = Math.max(0, minMs - elapsed);
+    if (remaining === 0) {
+      setMinElapsed(true);
+      return;
+    }
+    const timer = setTimeout(() => setMinElapsed(true), remaining);
+    return () => clearTimeout(timer);
+  }, [minMs]);
+
+  return loading || !minElapsed;
+}
 
 export function useDelayedLoading(
   loading: boolean,
@@ -26,16 +51,11 @@ export function useDelayedLoading(
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
     if (loading) {
-      // Schedule the flip to visible. If `loading` flips back before this
-      // fires, the timer is cancelled below in cleanup and we never render
-      // the skeleton.
       showTimer = setTimeout(() => {
         showAt.current = Date.now();
         setPending(true);
       }, delayMs);
     } else if (pending) {
-      // We were showing the skeleton — don't let it blink out if we only
-      // showed it for a moment.
       const shownFor = showAt.current ? Date.now() - showAt.current : 0;
       const remaining = Math.max(0, minVisibleMs - shownFor);
       hideTimer = setTimeout(() => {

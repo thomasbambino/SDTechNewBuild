@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Camera, Check, Clock, MessageSquare, ArrowRight, Printer } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import { useMinimumLoading } from "@/hooks/use-delayed-loading";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -55,9 +55,9 @@ export default function ClientDashboard() {
   const { data: tasks = [] } = useQuery<TaskRow[]>({ queryKey: ["/api/tasks/client"], enabled: !!data });
   const { data: publicSettings } = useQuery<{ companyName?: string }>({ queryKey: ["/api/settings/public"] });
   const companyName = publicSettings?.companyName || "us";
-  // Delay the skeleton so fast cache hits / sub-300ms responses render
-  // straight to content with no flash of placeholder shapes.
-  const isLoading = useDelayedLoading(isLoadingRaw);
+  // Always show the skeleton for at least ~500ms so page navigation feels
+  // consistent instead of snapping instantly when data is cached.
+  const isLoading = useMinimumLoading(isLoadingRaw);
 
   return (
     <AppLayout>
