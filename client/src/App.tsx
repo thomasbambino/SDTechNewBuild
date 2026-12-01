@@ -12,6 +12,7 @@ import NotFound from "@/pages/not-found";
 import { AuthProvider } from "@/hooks/use-auth";
 import { SettingsProvider } from "@/hooks/use-settings";
 import { ProtectedRoute } from "@/lib/protected-route";
+import PageTransition from "@/components/layout/PageTransition";
 import AuthPage from "@/pages/auth-page";
 import AuthForgotPage from "@/pages/auth-forgot";
 import AuthResetPage from "@/pages/auth-reset";
@@ -59,7 +60,8 @@ import CaseStudies from "@/pages/case-studies";
 
 function Router() {
   return (
-    <Switch>
+    <PageTransition>
+      <Switch>
       {/* Public routes */}
       <Route path="/" component={PublicHome} />
       <Route path="/inquiry" component={InquiryForm} />
@@ -110,7 +112,8 @@ function Router() {
 
       {/* Fallback to 404 */}
       <Route component={NotFound} />
-    </Switch>
+      </Switch>
+    </PageTransition>
   );
 }
 

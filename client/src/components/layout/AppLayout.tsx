@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
-import PageTransition from "./PageTransition";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -84,7 +83,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
         user ? (user.isImpersonating ? "pt-[6.5rem]" : "pt-16") : "",
         shouldShowSidebar() ? "lg:pl-64" : ""
       )}>
-        <PageTransition>{children}</PageTransition>
+        {children}
       </main>
     </div>
   );
