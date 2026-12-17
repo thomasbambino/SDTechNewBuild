@@ -247,34 +247,58 @@
   the containment + strip the chrome.
 */
 @media print {
-  @page { margin: 0.5in; }
+  @page { margin: 0.6in 0.6in 0.7in; }
 
   html, body, #root {
     height: auto !important;
     overflow: visible !important;
     background: #ffffff !important;
-    color: #000 !important;
   }
 
   /* Opt-in: pages mark themselves printable so we don't break app pages that
      deliberately use scroll containers (e.g. messages). */
   body:has([data-printable]) .app-layout-root,
   body:has([data-printable]) .app-layout-main {
+    display: block !important;
     height: auto !important;
     overflow: visible !important;
-    padding-top: 0 !important;
-    padding-left: 0 !important;
+    padding: 0 !important;
   }
 
-  /* Hide chrome on printable pages. */
-  body:has([data-printable]) header,
-  body:has([data-printable]) aside,
-  body:has([data-printable]) .no-print,
-  [data-printable] .no-print {
+  /* App chrome never prints. The report's own <header> inside the printable
+     area is not touched, which the old "hide every header" rule got wrong. */
+  .no-print,
+  body:has([data-printable]) .app-layout-root > header,
+  body:has([data-printable]) .app-layout-root > aside {
     display: none !important;
   }
 
+  [data-printable] {
+    color: #111 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   [data-printable] * {
     box-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  [data-printable] .text-muted-foreground { color: #555 !important; }
+  [data-printable] a { color: inherit; text-decoration: none; }
+
+  /* Keep small units together; let long ones flow across pages. */
+  [data-printable] .avoid-break,
+  [data-printable] img,
+  [data-printable] li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  [data-printable] h1, [data-printable] h2, [data-printable] h3, [data-printable] h4 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  [data-printable] .page-break-before {
+    break-before: page;
+    page-break-before: always;
   }
 }

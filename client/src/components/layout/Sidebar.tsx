@@ -61,7 +61,7 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen, offsetTop }: Side
       {/* Sidebar */}
       <aside
         className={cn(
-          `bg-card border-r border-border w-64 fixed inset-y-0 ${offsetTop ? "pt-[6.5rem]" : "pt-16"} transition-transform duration-300 z-20 lg:transform-none`,
+          `no-print bg-card border-r border-border w-64 fixed inset-y-0 ${offsetTop ? "pt-[6.5rem]" : "pt-16"} transition-transform duration-300 z-20 lg:transform-none`,
           sidebarOpen ? "transform-none" : "-translate-x-full lg:translate-x-0",
           "lg:block"
         )}

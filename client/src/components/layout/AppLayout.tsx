@@ -64,7 +64,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
       )}
       
       {user?.isImpersonating && (
-        <div className="fixed top-0 left-0 right-0 z-40 bg-amber-500 text-white flex items-center justify-between px-4 h-10 text-sm font-medium shadow">
+        <div className="no-print fixed top-0 left-0 right-0 z-40 bg-amber-500 text-white flex items-center justify-between px-4 h-10 text-sm font-medium shadow">
           <span>Impersonating: <strong>{user.name}</strong> ({user.email})</span>
           <Button
             size="sm"

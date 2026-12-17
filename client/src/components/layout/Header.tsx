@@ -101,7 +101,7 @@ export default function Header({ sidebarOpen, setSidebarOpen, themeMode, setThem
   const redirectPath = (user?.role === "admin" || user?.role === "internal") ? "/admin" : "/client";
 
   return (
-    <header className={`bg-card border-b border-border z-30 fixed left-0 right-0 ${offsetTop ? "top-10" : "top-0"}`}>
+    <header className={`no-print bg-card border-b border-border z-30 fixed left-0 right-0 ${offsetTop ? "top-10" : "top-0"}`}>
       <div className="px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Left: Logo & Menu Toggle */}

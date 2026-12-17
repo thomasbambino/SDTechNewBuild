@@ -1,11 +1,11 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import heic2any from "heic2any";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { X, Send, Star, ArrowLeft, ArrowRight, Loader2, Camera, Images, Clock } from "lucide-react";
+import { X, Send, Star, ArrowLeft, ArrowRight, Loader2, Camera, Images, Clock, List, ListOrdered } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 
@@ -46,7 +46,6 @@ export default function TimelineComposer({ projects, clientId, defaultProjectId,
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-
   const [projectId, setProjectId] = useState<number | undefined>(editing?.projectId ?? defaultProjectId ?? projects[0]?.id);
   const [title, setTitle] = useState(editing?.title ?? "");
   const [body, setBody] = useState(editing?.notes ?? "");
@@ -57,6 +56,70 @@ export default function TimelineComposer({ projects, clientId, defaultProjectId,
   const [customTime, setCustomTime] = useState<boolean>(!!editing);
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const uploading = uploadProgress !== null;
+
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  // Caret/selection to restore after a programmatic edit to the body.
+  const pendingSel = useRef<[number, number] | null>(null);
+  useLayoutEffect(() => {
+    const ta = bodyRef.current;
+    if (ta && pendingSel.current) {
+      const [a, b] = pendingSel.current;
+      pendingSel.current = null;
+      ta.setSelectionRange(a, b);
+    }
+  }, [body]);
+
+  const LIST_MARKER = /^\s*(?:[-*•]|\d+[.)])\s/;
+
+  // Wrap the selected lines (or the current line) in list markers, or strip
+  // them if every non-blank selected line already has one. Works on the
+  // textarea's live value so it never sees stale state.
+  const toggleList = (kind: "ul" | "ol") => {
+    const ta = bodyRef.current;
+    if (!ta) return;
+    ta.focus();
+    const v = ta.value;
+    const start = ta.selectionStart ?? v.length;
+    const end = ta.selectionEnd ?? start;
+    const ls = v.lastIndexOf("\n", start - 1) + 1;
+    let le = v.indexOf("\n", end);
+    if (le === -1) le = v.length;
+    const seg = v.slice(ls, le);
+    const lines = seg.split("\n");
+    const nonBlank = lines.filter(l => l.trim() !== "");
+    const allMarked = nonBlank.length > 0 && nonBlank.every(l => LIST_MARKER.test(l));
+    const out = lines.map((l, i) => {
+      const bare = l.replace(LIST_MARKER, "");
+      if (allMarked) return bare;
+      return (kind === "ul" ? "- " : `${i + 1}. `) + bare;
+    }).join("\n");
+    pendingSel.current = [ls + out.length, ls + out.length];
+    setBody(v.slice(0, ls) + out + v.slice(le));
+  };
+
+  // Enter inside a list continues it; Enter on an empty item ends it.
+  const onBodyKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    const ta = e.currentTarget;
+    const v = ta.value;
+    const pos = ta.selectionStart;
+    if (pos !== ta.selectionEnd) return;
+    const ls = v.lastIndexOf("\n", pos - 1) + 1;
+    const line = v.slice(ls, pos);
+    const m = /^(\s*)(?:([-*•])|(\d+)[.)])\s(.*)$/.exec(line);
+    if (!m) return;
+    e.preventDefault();
+    const [, indent, bullet, num, rest] = m;
+    if (rest.trim() === "") {
+      // Empty item: drop the marker and leave the list.
+      pendingSel.current = [ls, ls];
+      setBody(v.slice(0, ls) + v.slice(pos));
+    } else {
+      const prefix = bullet ? `${indent}- ` : `${indent}${parseInt(num, 10) + 1}. `;
+      pendingSel.current = [pos + 1 + prefix.length, pos + 1 + prefix.length];
+      setBody(v.slice(0, pos) + "\n" + prefix + v.slice(pos));
+    }
+  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -235,14 +298,26 @@ export default function TimelineComposer({ projects, clientId, defaultProjectId,
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="composer-body" className="text-[13px] font-semibold text-foreground/80">What happened</label>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="composer-body" className="text-[13px] font-semibold text-foreground/80">What happened</label>
+          <div className="flex gap-1">
+            <Button type="button" variant="outline" size="sm" className="h-8 px-2.5" onClick={() => toggleList("ul")} aria-label="Bullet list" title="Bullet list">
+              <List className="h-4 w-4" /><span className="hidden sm:inline">Bullets</span>
+            </Button>
+            <Button type="button" variant="outline" size="sm" className="h-8 px-2.5" onClick={() => toggleList("ol")} aria-label="Numbered list" title="Numbered list">
+              <ListOrdered className="h-4 w-4" /><span className="hidden sm:inline">Numbered</span>
+            </Button>
+          </div>
+        </div>
         <Textarea
+          ref={bodyRef}
           id="composer-body"
           value={body}
           onChange={e => setBody(e.target.value)}
-          placeholder="What was done and what's next."
-          rows={4}
-          className="resize-none text-[15px] leading-relaxed"
+          onKeyDown={onBodyKeyDown}
+          placeholder="What was done and what's next. Start a line with - for a bullet."
+          rows={5}
+          className="resize-y text-[15px] leading-relaxed"
         />
       </div>
 

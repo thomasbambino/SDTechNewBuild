@@ -20,6 +20,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
+import PostBody from "@/components/dashboard/PostBody";
 
 export interface TimelineItem {
   id: string;
@@ -512,7 +513,7 @@ export default function TimelineFeed({
 
               <h3 className="mt-3 font-display text-2xl font-semibold leading-[1.1] tracking-tight">{item.title}</h3>
               {item.notes && (
-                <p className="mt-2 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/80">{item.notes}</p>
+                <PostBody text={item.notes} className="mt-2 text-[15px] leading-relaxed text-foreground/80" />
               )}
 
               <PostImages images={item.images} onOpen={(index) => setLightbox({ images: item.images, index })} />
