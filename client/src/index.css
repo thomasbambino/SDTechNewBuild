@@ -283,6 +283,8 @@
     animation: none !important;
     transition: none !important;
   }
+  /* Route fade-in sets an inline opacity; never print a half-faded page. */
+  body:has([data-printable]) [style*="opacity"] { opacity: 1 !important; }
   [data-printable] .text-muted-foreground { color: #555 !important; }
   [data-printable] a { color: inherit; text-decoration: none; }
 

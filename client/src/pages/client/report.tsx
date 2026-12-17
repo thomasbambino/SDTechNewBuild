@@ -78,7 +78,20 @@ export function ClientReportView({ data, timeline, tasks, assets = [], notes = [
     if (!assetsByCategory.has(k)) assetsByCategory.set(k, []);
     assetsByCategory.get(k)!.push(a);
   }
-  const assetCategories = Array.from(assetsByCategory.keys()).sort();
+  const CATEGORY_ORDER = ["router", "firewall", "switch", "ap", "camera", "nvr", "server", "ups", "other"];
+  const assetCategories = Array.from(assetsByCategory.keys()).sort((a, b) => {
+    const ia = CATEGORY_ORDER.indexOf(a), ib = CATEGORY_ORDER.indexOf(b);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  // Only show columns that at least one device fills in, so sparse
+  // inventories don't print as a grid of dashes.
+  const invCols = {
+    serial: assets.some(a => a.serialNumber),
+    location: assets.some(a => a.location),
+    installed: assets.some(a => a.installedAt),
+    warranty: assets.some(a => a.warrantyExpiresAt),
+  };
+  const invColCount = 2 + Number(invCols.serial) + Number(invCols.location) + Number(invCols.installed) + Number(invCols.warranty);
 
   return (
     <div data-printable className="report">
@@ -267,58 +280,70 @@ export function ClientReportView({ data, timeline, tasks, assets = [], notes = [
               </div>
               <p className="text-[13px] text-muted-foreground">{assets.length} device{assets.length === 1 ? "" : "s"}</p>
             </div>
-            <div className="mt-4 flex flex-col gap-6">
-              {assetCategories.map(cat => (
-                <div key={cat}>
-                  <SectionTitle>{CATEGORY_LABELS[cat] || cat} · {assetsByCategory.get(cat)!.length}</SectionTitle>
-                  <table className="mt-2 w-full border-collapse text-[13px]">
-                    <thead>
-                      <tr className="border-b border-border text-left font-display text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                        <th className="py-1.5 pr-3 font-semibold">Device</th>
-                        <th className="py-1.5 pr-3 font-semibold">Make / model</th>
-                        <th className="py-1.5 pr-3 font-semibold">Serial</th>
-                        <th className="py-1.5 pr-3 font-semibold">Location</th>
-                        <th className="py-1.5 pr-3 font-semibold">Installed</th>
-                        <th className="py-1.5 font-semibold">Warranty</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {assetsByCategory.get(cat)!.map(a => {
-                        const w = warrantyStatus(a.warrantyExpiresAt);
-                        return (
-                          <Fragment key={a.id}>
-                            <tr className={`avoid-break align-top ${a.notes ? "" : "border-b border-border"}`}>
-                              <td className="py-2 pr-3 font-semibold">{a.name}</td>
-                              <td className="py-2 pr-3 text-foreground/85">
-                                {[a.manufacturer, a.model].filter(Boolean).join(" ") || "—"}
-                                {a.firmware && <span className="block font-mono text-[11.5px] text-muted-foreground">fw {a.firmware}</span>}
-                              </td>
-                              <td className="py-2 pr-3 font-mono text-[12.5px]">{a.serialNumber || "—"}</td>
-                              <td className="py-2 pr-3 text-foreground/85">{a.location || "—"}</td>
-                              <td className="py-2 pr-3 whitespace-nowrap text-foreground/85">{a.installedAt ? format(new Date(a.installedAt), "MMM d, yyyy") : "—"}</td>
+            <table className="mt-3 w-full table-fixed border-collapse text-[13px]">
+              <colgroup>
+                <col style={{ width: "22%" }} />
+                <col />
+                {invCols.serial && <col style={{ width: "17%" }} />}
+                {invCols.location && <col style={{ width: "18%" }} />}
+                {invCols.installed && <col style={{ width: "12%" }} />}
+                {invCols.warranty && <col style={{ width: "13%" }} />}
+              </colgroup>
+              <thead>
+                <tr className="border-b-2 border-foreground text-left font-display text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                  <th className="py-2 pr-3 font-semibold">Device</th>
+                  <th className="py-2 pr-3 font-semibold">Make / model</th>
+                  {invCols.serial && <th className="py-2 pr-3 font-semibold">Serial</th>}
+                  {invCols.location && <th className="py-2 pr-3 font-semibold">Location</th>}
+                  {invCols.installed && <th className="py-2 pr-3 font-semibold">Installed</th>}
+                  {invCols.warranty && <th className="py-2 font-semibold">Warranty</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {assetCategories.map(cat => (
+                  <Fragment key={cat}>
+                    <tr className="avoid-break">
+                      <td colSpan={invColCount} className="pb-1 pt-4 font-display text-[11.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        {CATEGORY_LABELS[cat] || cat} <span className="text-foreground/40">· {assetsByCategory.get(cat)!.length}</span>
+                      </td>
+                    </tr>
+                    {assetsByCategory.get(cat)!.map(a => {
+                      const w = warrantyStatus(a.warrantyExpiresAt);
+                      return (
+                        <Fragment key={a.id}>
+                          <tr className={`avoid-break align-top ${a.notes ? "" : "border-b border-border"}`}>
+                            <td className="py-2 pr-3 font-semibold">{a.name}</td>
+                            <td className="py-2 pr-3 text-foreground/85">
+                              {[a.manufacturer, a.model].filter(Boolean).join(" ")}
+                              {a.firmware && <span className="block font-mono text-[11.5px] text-muted-foreground">fw {a.firmware}</span>}
+                            </td>
+                            {invCols.serial && <td className="py-2 pr-3 font-mono text-[12.5px]">{a.serialNumber}</td>}
+                            {invCols.location && <td className="py-2 pr-3 text-foreground/85">{a.location}</td>}
+                            {invCols.installed && <td className="py-2 pr-3 whitespace-nowrap text-foreground/85">{a.installedAt ? format(new Date(a.installedAt), "MMM d, yyyy") : ""}</td>}
+                            {invCols.warranty && (
                               <td className="py-2 whitespace-nowrap">
-                                {a.warrantyExpiresAt ? (
+                                {a.warrantyExpiresAt && (
                                   <span className={w?.variant === "danger" ? "font-semibold text-destructive" : w?.variant === "warning" ? "font-semibold text-warning" : ""}>
                                     {w?.variant === "danger" ? "Expired " : "To "}{format(new Date(a.warrantyExpiresAt), "MMM yyyy")}
                                   </span>
-                                ) : "—"}
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                          {a.notes && (
+                            <tr className="avoid-break border-b border-border">
+                              <td colSpan={invColCount} className="pb-2.5 pl-4 pr-3 text-[12.5px] leading-relaxed text-foreground/80">
+                                <PostBody text={a.notes} />
                               </td>
                             </tr>
-                            {a.notes && (
-                              <tr className="avoid-break border-b border-border">
-                                <td colSpan={6} className="pb-2.5 pl-4 pr-3 text-[12.5px] leading-relaxed text-foreground/80">
-                                  <PostBody text={a.notes} />
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-            </div>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
           </section>
         )}
 
