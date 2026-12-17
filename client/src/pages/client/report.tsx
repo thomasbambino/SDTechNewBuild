@@ -12,14 +12,15 @@ import { projectStatusMeta } from "@/components/dashboard/ProjectStatus";
 import { formatCurrency } from "@/components/dashboard/InvoicesTable";
 import PostBody from "@/components/dashboard/PostBody";
 import { CATEGORY_LABELS, warrantyStatus, type Asset } from "./assets";
+import { parseNoteFields, noteCategoryLabel, type NoteData } from "@/components/dashboard/NoteCard";
 
 /**
  * Printable project report: project summaries, checklists and the work log
  * with photos, on one long page. App chrome is hidden in print via the
  * @media print block in index.css (keyed on data-printable).
  *
- * Important Notes are intentionally left out: that content often holds
- * Wi-Fi passwords and door codes, which should not end up on paper.
+ * Notes print only when the admin marked them printable, and even then
+ * secret field values are left off: the report says where to find them.
  */
 export interface ReportSettings {
   companyName?: string | null;
@@ -34,6 +35,7 @@ export default function ClientReportPage() {
   const { data: tasks = [] } = useQuery<TaskRow[]>({ queryKey: ["/api/tasks/client"], enabled: !!data });
   const { data: settings } = useQuery<ReportSettings>({ queryKey: ["/api/settings/public"] });
   const { data: assets = [] } = useQuery<Asset[]>({ queryKey: ["/api/assets"], enabled: !!data });
+  const { data: notes = [] } = useQuery<NoteData[]>({ queryKey: ["/api/client-notes"], enabled: !!data });
 
   if (!data) {
     return (
@@ -44,15 +46,18 @@ export default function ClientReportPage() {
   }
   return (
     <AppLayout>
-      <ClientReportView data={data} timeline={timeline} tasks={tasks} assets={assets} settings={settings ?? {}} />
+      <ClientReportView data={data} timeline={timeline} tasks={tasks} assets={assets} notes={notes} settings={settings ?? {}} />
     </AppLayout>
   );
 }
 
-export function ClientReportView({ data, timeline, tasks, assets = [], settings }: { data: ClientDashboardData; timeline: TimelinePost[]; tasks: TaskRow[]; assets?: Asset[]; settings: ReportSettings }) {
+export function ClientReportView({ data, timeline, tasks, assets = [], notes = [], settings }: { data: ClientDashboardData; timeline: TimelinePost[]; tasks: TaskRow[]; assets?: Asset[]; notes?: NoteData[]; settings: ReportSettings }) {
   const [, navigate] = useLocation();
   const companyName = settings.companyName || "SD Tech Pros";
   const today = format(new Date(), "MMMM d, yyyy");
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const portalUrl = origin ? `${origin.replace(/^https?:\/\//, "")}/client` : "";
+  const printableNotes = notes.filter(n => n.isPrintable);
 
   const byProject = <T extends { projectId: number }>(rows: T[]) => {
     const m = new Map<number, T[]>();
@@ -114,6 +119,9 @@ export function ClientReportView({ data, timeline, tasks, assets = [], settings 
             <p className="text-[12.5px] text-muted-foreground">
               {[settings.contactPhone, settings.contactEmail].filter(Boolean).join(" · ")}
             </p>
+            {portalUrl && (
+              <p className="text-[12.5px] text-muted-foreground">Updates and photos: <span className="font-semibold text-foreground">{portalUrl}</span></p>
+            )}
           </div>
         </header>
 
@@ -207,9 +215,51 @@ export function ClientReportView({ data, timeline, tasks, assets = [], settings 
           </div>
         )}
 
+        {/* Notes the admin marked printable. Secret values are never printed. */}
+        {printableNotes.length > 0 && (
+          <section className={`mt-10 print:mt-0 ${projects.length > 0 ? "print:page-break-before" : ""}`}>
+            <div className="avoid-break flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <p className="font-display text-[12px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Reference</p>
+                <h2 className="text-2xl leading-tight">Notes</h2>
+              </div>
+              {portalUrl && <p className="text-[12.5px] text-muted-foreground">Passwords and codes are kept in the portal: {portalUrl}/notes</p>}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 print:grid-cols-2">
+              {printableNotes.map(n => {
+                const fields = parseNoteFields(n.fields);
+                const shown = fields.filter(f => !f.isSecret);
+                const hidden = fields.length - shown.length;
+                return (
+                  <article key={n.id} className="avoid-break flex flex-col gap-2 rounded-md border border-border p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-[15px] font-semibold leading-snug">{n.title}</h4>
+                      <span className="shrink-0 rounded border border-input px-1.5 py-0.5 font-display text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">{noteCategoryLabel(n.category)}</span>
+                    </div>
+                    {shown.length > 0 && (
+                      <dl className="flex flex-col gap-1 text-[13px]">
+                        {shown.map((f, i) => (
+                          <div key={i} className="flex items-baseline justify-between gap-3 border-b border-border/60 pb-1 last:border-b-0">
+                            <dt className="text-muted-foreground">{f.label}</dt>
+                            <dd className="font-mono text-right">{f.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                    {hidden > 0 && (
+                      <p className="text-[12px] italic text-muted-foreground">{hidden} secure value{hidden === 1 ? "" : "s"} not printed. View in the portal.</p>
+                    )}
+                    {n.content && <PostBody text={n.content} className="text-[13px] leading-relaxed text-foreground/85" />}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Equipment inventory: everything logged for this client, with the notes left on each device. */}
         {assets.length > 0 && (
-          <section className={`mt-10 print:mt-0 ${projects.length > 0 ? "print:page-break-before" : ""}`}>
+          <section className={`mt-10 print:mt-0 ${projects.length > 0 || printableNotes.length > 0 ? "print:page-break-before" : ""}`}>
             <div className="avoid-break flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3">
               <div>
                 <p className="font-display text-[12px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Equipment</p>
@@ -272,8 +322,8 @@ export function ClientReportView({ data, timeline, tasks, assets = [], settings 
           </section>
         )}
 
-        <footer className="mt-10 flex items-center justify-between border-t border-border pt-4 text-[12px] text-muted-foreground print:mt-8">
-          <span>{companyName}</span>
+        <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[12px] text-muted-foreground print:mt-8">
+          <span>{companyName}{portalUrl ? ` · Updates, photos and invoices at ${portalUrl}` : ""}</span>
           <span>Generated {today}</span>
         </footer>
       </div>

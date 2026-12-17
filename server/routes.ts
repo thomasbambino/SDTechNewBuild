@@ -2249,7 +2249,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/client-notes", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
-      const { clientId, title, content, isPinned, category, fields } = req.body;
+      const { clientId, title, content, isPinned, isPrintable, category, fields } = req.body;
       if (!clientId || !title) return res.status(400).json({ message: "clientId and title are required" });
       const hasBody = (typeof content === "string" && content.trim().length > 0)
         || (Array.isArray(fields) && fields.length > 0);
@@ -2264,6 +2264,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         category: category ?? "general",
         fields: encryptedFields,
         isPinned: !!isPinned,
+        isPrintable: !!isPrintable,
         createdBy: req.user!.id,
       });
       res.status(201).json(note);
@@ -2272,7 +2273,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.put("/api/client-notes/:id", isAuthenticated, hasAdminAccess, async (req, res, next) => {
     try {
-      const { title, content, isPinned, category, fields } = req.body;
+      const { title, content, isPinned, isPrintable, category, fields } = req.body;
       const encryptedFields = Array.isArray(fields) && fields.length > 0
         ? JSON.stringify(encryptFieldsArray(fields))
         : null;
@@ -2282,6 +2283,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         category: category ?? "general",
         fields: encryptedFields,
         isPinned: !!isPinned,
+        isPrintable: !!isPrintable,
       });
       if (!updated) return res.status(404).json({ message: "Note not found" });
       res.json(updated);

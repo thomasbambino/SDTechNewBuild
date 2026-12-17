@@ -17,6 +17,7 @@ export interface NoteData {
   category?: string | null;
   fields?: string | null; // JSON-encoded NoteField[]
   isPinned?: boolean | null;
+  isPrintable?: boolean | null;
   createdAt: string;
 }
 

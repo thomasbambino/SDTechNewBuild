@@ -308,6 +308,9 @@ export const clientNotes = pgTable("client_notes", {
   // for category === "credentials" or "network" style notes.
   fields: text("fields"),
   isPinned: boolean("is_pinned").default(false),
+  // Admin opt-in: include this note on the client's printable report.
+  // Secret field values are never printed regardless of this flag.
+  isPrintable: boolean("is_printable").default(false),
   createdBy: integer("created_by").references(() => users.id),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),

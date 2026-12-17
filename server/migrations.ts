@@ -21,6 +21,8 @@ const STATEMENTS: string[] = [
   `ALTER TABLE client_plans  ADD COLUMN IF NOT EXISTS current_period_end       TIMESTAMP`,
   `ALTER TABLE client_plans  ADD COLUMN IF NOT EXISTS cancel_at_period_end     BOOLEAN DEFAULT FALSE`,
   `ALTER TABLE client_plans  ADD COLUMN IF NOT EXISTS default_payment_method_id TEXT`,
+  // Printable report opt-in for client notes — see shared/schema.ts
+  `ALTER TABLE client_notes  ADD COLUMN IF NOT EXISTS is_printable             BOOLEAN DEFAULT FALSE`,
 ];
 
 export async function runBootMigrations(): Promise<void> {

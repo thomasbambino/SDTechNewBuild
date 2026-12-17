@@ -46,6 +46,7 @@ interface ClientNote {
   category: string | null;
   fields: string | null;
   isPinned: boolean;
+  isPrintable?: boolean | null;
   createdAt: string;
 }
 
@@ -491,6 +492,7 @@ export default function ClientDetailPage() {
                                 category: note.category ?? "general",
                                 fields: parsedFields,
                                 isPinned: !!note.isPinned,
+                                isPrintable: !!note.isPrintable,
                               });
                               setNoteEditorOpen(true);
                             }}

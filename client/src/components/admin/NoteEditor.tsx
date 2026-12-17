@@ -31,6 +31,7 @@ export interface NoteDraft {
   category: string;
   fields: NoteField[];
   isPinned: boolean;
+  isPrintable?: boolean;
 }
 
 interface NoteEditorProps {
@@ -63,6 +64,7 @@ const emptyDraft: NoteDraft = {
   category: "general",
   fields: [],
   isPinned: false,
+  isPrintable: false,
 };
 
 export default function NoteEditor({ clientId, open, onClose, initial, invalidateKeys }: NoteEditorProps) {
@@ -85,6 +87,7 @@ export default function NoteEditor({ clientId, open, onClose, initial, invalidat
         category: draft.category,
         fields: draft.fields.filter(f => f.label.trim() || f.value.trim()),
         isPinned: draft.isPinned,
+        isPrintable: !!draft.isPrintable,
       };
       if (isEditing && initial?.id) {
         const res = await apiRequest("PUT", `/api/client-notes/${initial.id}`, payload);
@@ -167,6 +170,14 @@ export default function NoteEditor({ clientId, open, onClose, initial, invalidat
               </label>
             </div>
           </div>
+
+          <label htmlFor="note-printable" className="flex cursor-pointer items-start justify-between gap-4 rounded-md border border-input bg-background px-3 py-2.5">
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[14px] font-semibold">Include in printed report</span>
+              <span className="text-[12.5px] leading-snug text-muted-foreground">Prints the title, instructions and unlocked values. Locked values are never printed.</span>
+            </span>
+            <Switch id="note-printable" className="mt-0.5" checked={!!draft.isPrintable} onCheckedChange={v => setDraft(d => ({ ...d, isPrintable: !!v }))} />
+          </label>
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
