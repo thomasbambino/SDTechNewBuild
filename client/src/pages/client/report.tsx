@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { format } from "date-fns";
@@ -10,6 +11,7 @@ import type { TaskRow } from "@/components/dashboard/TaskList";
 import { projectStatusMeta } from "@/components/dashboard/ProjectStatus";
 import { formatCurrency } from "@/components/dashboard/InvoicesTable";
 import PostBody from "@/components/dashboard/PostBody";
+import { CATEGORY_LABELS, warrantyStatus, type Asset } from "./assets";
 
 /**
  * Printable project report: project summaries, checklists and the work log
@@ -31,6 +33,7 @@ export default function ClientReportPage() {
   const { data: timeline = [] } = useQuery<TimelinePost[]>({ queryKey: ["/api/timeline/client"], enabled: !!data });
   const { data: tasks = [] } = useQuery<TaskRow[]>({ queryKey: ["/api/tasks/client"], enabled: !!data });
   const { data: settings } = useQuery<ReportSettings>({ queryKey: ["/api/settings/public"] });
+  const { data: assets = [] } = useQuery<Asset[]>({ queryKey: ["/api/assets"], enabled: !!data });
 
   if (!data) {
     return (
@@ -41,12 +44,12 @@ export default function ClientReportPage() {
   }
   return (
     <AppLayout>
-      <ClientReportView data={data} timeline={timeline} tasks={tasks} settings={settings ?? {}} />
+      <ClientReportView data={data} timeline={timeline} tasks={tasks} assets={assets} settings={settings ?? {}} />
     </AppLayout>
   );
 }
 
-export function ClientReportView({ data, timeline, tasks, settings }: { data: ClientDashboardData; timeline: TimelinePost[]; tasks: TaskRow[]; settings: ReportSettings }) {
+export function ClientReportView({ data, timeline, tasks, assets = [], settings }: { data: ClientDashboardData; timeline: TimelinePost[]; tasks: TaskRow[]; assets?: Asset[]; settings: ReportSettings }) {
   const [, navigate] = useLocation();
   const companyName = settings.companyName || "SD Tech Pros";
   const today = format(new Date(), "MMMM d, yyyy");
@@ -63,6 +66,14 @@ export function ClientReportView({ data, timeline, tasks, settings }: { data: Cl
   const rank = (s: string) => { const i = order.indexOf(s.toLowerCase().replace(/\s+/g, "_")); return i === -1 ? 99 : i; };
   const projects = [...data.projects].sort((a, b) => rank(a.status) - rank(b.status));
   const totalPosts = timeline.length;
+
+  const assetsByCategory = new Map<string, Asset[]>();
+  for (const a of assets) {
+    const k = a.category || "other";
+    if (!assetsByCategory.has(k)) assetsByCategory.set(k, []);
+    assetsByCategory.get(k)!.push(a);
+  }
+  const assetCategories = Array.from(assetsByCategory.keys()).sort();
 
   return (
     <div data-printable className="report">
@@ -88,6 +99,7 @@ export function ClientReportView({ data, timeline, tasks, settings }: { data: Cl
               Prepared {today}
               {data.client.contactPerson ? ` for ${data.client.contactPerson}` : ""}
               {" · "}{projects.length} project{projects.length === 1 ? "" : "s"} · {totalPosts} update{totalPosts === 1 ? "" : "s"}
+              {assets.length > 0 && <> · {assets.length} device{assets.length === 1 ? "" : "s"}</>}
             </p>
           </div>
           <div className="flex flex-col items-end gap-1 text-right">
@@ -193,6 +205,71 @@ export function ClientReportView({ data, timeline, tasks, settings }: { data: Cl
               );
             })}
           </div>
+        )}
+
+        {/* Equipment inventory: everything logged for this client, with the notes left on each device. */}
+        {assets.length > 0 && (
+          <section className={`mt-10 print:mt-0 ${projects.length > 0 ? "print:page-break-before" : ""}`}>
+            <div className="avoid-break flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3">
+              <div>
+                <p className="font-display text-[12px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Equipment</p>
+                <h2 className="text-2xl leading-tight">Installed inventory</h2>
+              </div>
+              <p className="text-[13px] text-muted-foreground">{assets.length} device{assets.length === 1 ? "" : "s"}</p>
+            </div>
+            <div className="mt-4 flex flex-col gap-6">
+              {assetCategories.map(cat => (
+                <div key={cat}>
+                  <SectionTitle>{CATEGORY_LABELS[cat] || cat} · {assetsByCategory.get(cat)!.length}</SectionTitle>
+                  <table className="mt-2 w-full border-collapse text-[13px]">
+                    <thead>
+                      <tr className="border-b border-border text-left font-display text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                        <th className="py-1.5 pr-3 font-semibold">Device</th>
+                        <th className="py-1.5 pr-3 font-semibold">Make / model</th>
+                        <th className="py-1.5 pr-3 font-semibold">Serial</th>
+                        <th className="py-1.5 pr-3 font-semibold">Location</th>
+                        <th className="py-1.5 pr-3 font-semibold">Installed</th>
+                        <th className="py-1.5 font-semibold">Warranty</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assetsByCategory.get(cat)!.map(a => {
+                        const w = warrantyStatus(a.warrantyExpiresAt);
+                        return (
+                          <Fragment key={a.id}>
+                            <tr className={`avoid-break align-top ${a.notes ? "" : "border-b border-border"}`}>
+                              <td className="py-2 pr-3 font-semibold">{a.name}</td>
+                              <td className="py-2 pr-3 text-foreground/85">
+                                {[a.manufacturer, a.model].filter(Boolean).join(" ") || "—"}
+                                {a.firmware && <span className="block font-mono text-[11.5px] text-muted-foreground">fw {a.firmware}</span>}
+                              </td>
+                              <td className="py-2 pr-3 font-mono text-[12.5px]">{a.serialNumber || "—"}</td>
+                              <td className="py-2 pr-3 text-foreground/85">{a.location || "—"}</td>
+                              <td className="py-2 pr-3 whitespace-nowrap text-foreground/85">{a.installedAt ? format(new Date(a.installedAt), "MMM d, yyyy") : "—"}</td>
+                              <td className="py-2 whitespace-nowrap">
+                                {a.warrantyExpiresAt ? (
+                                  <span className={w?.variant === "danger" ? "font-semibold text-destructive" : w?.variant === "warning" ? "font-semibold text-warning" : ""}>
+                                    {w?.variant === "danger" ? "Expired " : "To "}{format(new Date(a.warrantyExpiresAt), "MMM yyyy")}
+                                  </span>
+                                ) : "—"}
+                              </td>
+                            </tr>
+                            {a.notes && (
+                              <tr className="avoid-break border-b border-border">
+                                <td colSpan={6} className="pb-2.5 pl-4 pr-3 text-[12.5px] leading-relaxed text-foreground/80">
+                                  <PostBody text={a.notes} />
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         <footer className="mt-10 flex items-center justify-between border-t border-border pt-4 text-[12px] text-muted-foreground print:mt-8">

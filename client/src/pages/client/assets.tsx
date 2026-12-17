@@ -19,7 +19,7 @@ export interface Asset {
   notes: string | null;
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
+export const CATEGORY_LABELS: Record<string, string> = {
   switch: "Switches",
   router: "Routers",
   ap: "Access points",
@@ -131,7 +131,7 @@ function Field({ label, value, mono }: { label: string; value: string; mono?: bo
   );
 }
 
-function warrantyStatus(expiresAt: string | null): { label: string; variant: "success" | "warning" | "danger" | "secondary" } | null {
+export function warrantyStatus(expiresAt: string | null): { label: string; variant: "success" | "warning" | "danger" | "secondary" } | null {
   if (!expiresAt) return null;
   const days = differenceInDays(new Date(expiresAt), new Date());
   if (days < 0) return { label: "Out of warranty", variant: "danger" };
